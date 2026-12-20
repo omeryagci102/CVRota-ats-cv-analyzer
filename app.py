@@ -1,0 +1,397 @@
+from ai_analyzer import analyze_cv_with_ai
+from parser import extract_text_from_cv
+from rules import run_rule_checks
+import streamlit as st
+import plotly.graph_objects as go
+from pdf_report import generate_pdf_report
+
+
+def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool):
+    """4 temel ATS kriterini 0-100 arasında hesaplayıp Plotly Radar grafiği döndürür."""
+    # 1. İletişim & Format puanı (0-100'e ölçekli)
+    c = rule_result["contact"]
+    f = rule_result["format"]
+    contact_points = (
+        (25 if c["email"] else 0)
+        + (25 if c["phone"] else 0)
+        + (20 if c["linkedin"] else 0)
+        + (10 if c["github"] else 0)
+        + (10 if f["length_ok"] else 0)
+        + (10 if f["pages_ok"] else 0)
+    )
+
+    # 2. Bölüm Tamamlığı puanı (0-100'e ölçekli)
+    total_sections = len(rule_result["sections"]["found"]) + len(rule_result["sections"]["missing"])
+    section_points = int((len(rule_result["sections"]["found"]) / max(1, total_sections)) * 100)
+
+    # 3. Anahtar Kelime Uyumu (İş ilanı girildiyse gerçek oran, girilmediyse bölüm + format ortalaması)
+    if has_job_desc:
+        keyword_points = rule_result["keywords"]["match_rate"]
+    else:
+        keyword_points = int((contact_points + section_points) / 2)
+
+    # 4. AI Etki / Cümle Gücü (Yapay zeka çalıştıysa AI skoru, kapalıysa kural skoru)
+    ai_points = ai_score
+
+    categories = [
+        "İletişim & Format",
+        "Bölüm Tamamlığı",
+        "Anahtar Kelime Uyumu",
+        "AI Etki / Cümle Gücü",
+    ]
+    values = [contact_points, section_points, keyword_points, ai_points]
+
+    # Radar grafiğinin kapanması için ilk elemanı sona da ekliyoruz
+    categories_closed = categories + [categories[0]]
+    values_closed = values + [values[0]]
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Scatterpolar(
+            r=values_closed,
+            theta=categories_closed,
+            fill="toself",
+            fillcolor="rgba(37, 99, 235, 0.25)",  # Yarı saydam mavi dolgu
+            line=dict(color="#2563EB", width=3),
+            marker=dict(size=7, color="#3B82F6"),
+            name="ATS Profiliniz",
+        )
+    )
+
+    fig.update_layout(
+        polar=dict(
+            bgcolor="rgba(0,0,0,0)",  # Açık ve koyu temaya uyumlu şeffaf arka plan
+            radialaxis=dict(
+                visible=True,
+                range=[0, 100],
+                tickfont=dict(size=10),
+                gridcolor="rgba(148, 163, 184, 0.3)",
+            ),
+            angularaxis=dict(
+                gridcolor="rgba(148, 163, 184, 0.3)",
+            ),
+        ),
+        showlegend=False,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=40, r=40, t=30, b=30),
+        height=340,
+    )
+
+    return fig
+
+st.set_page_config(
+    page_title="ATS CV Analiz Aracı", page_icon="📄", layout="wide"
+)
+st.markdown("""
+<style>
+    /* Genel sayfa üst boşluğunu daralt */
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
+    }
+
+    /* Özel Üst Banner (Hero) - Her iki temada da şık görünür */
+    .hero-banner {
+        background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #2563EB 100%);
+        padding: 2.2rem 2.5rem;
+        border-radius: 16px;
+        color: #FFFFFF;
+        margin-bottom: 1.8rem;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .hero-badge {
+        display: inline-block;
+        background: rgba(255, 255, 255, 0.15);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        color: #E0F2FE;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 5px 12px;
+        border-radius: 999px;
+        letter-spacing: 0.4px;
+        margin-bottom: 0.9rem;
+    }
+    .hero-title {
+        font-size: 2.1rem;
+        font-weight: 800;
+        margin: 0 0 0.6rem 0;
+        line-height: 1.2;
+        color: #FFFFFF;
+    }
+    .hero-subtitle {
+        font-size: 1.02rem;
+        color: #E2E8F0;
+        margin: 0 0 1.2rem 0;
+        max-width: 720px;
+        line-height: 1.5;
+    }
+    .hero-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .hero-pill {
+        background: rgba(15, 23, 42, 0.4);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        color: #F8FAFC;
+    }
+
+    /* Skor / Metrik kutuları - Açık ve Koyu temaya OTOMATİK uyumlu */
+    div[data-testid="stMetric"] {
+        background-color: var(--secondary-background-color);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        padding: 16px 20px;
+        border-radius: 12px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Kart içindeki etiket (Genel ATS Skoru vb.) ve değer renkleri */
+    div[data-testid="stMetricLabel"] {
+        color: var(--text-color);
+        opacity: 0.85;
+        font-weight: 600;
+    }
+    div[data-testid="stMetricValue"] {
+        color: var(--text-color);
+        font-weight: 800;
+    }
+
+    /* Sekme başlıklarını belirginleştir */
+    button[data-baseweb="tab"] {
+        font-weight: 600;
+    }
+
+    /* Ana analiz butonu */
+    div.stButton > button[kind="primary"] {
+        border-radius: 10px;
+        padding: 0.6rem 1.2rem;
+        font-weight: 600;
+        transition: all 0.2s ease;
+    }
+</style>
+
+<div class="hero-banner">
+    <div class="hero-badge">⚡ Yapay Zeka Destekli HR Tech Aracı</div>
+    <h1 class="hero-title">Akıllı ATS CV Analiz &amp; Uyumluluk Sistemi</h1>
+    <p class="hero-subtitle">
+        CV'nizi PDF olarak yükleyin; <strong>kural tabanlı ATS kontrolleri</strong> ve
+        <strong>yapay zeka değerlendirmesi</strong> ile eleme filtrelerinden geçip
+        geçemeyeceğinizi saniyeler içinde öğrenin.
+    </p>
+    <div class="hero-pills">
+        <span class="hero-pill">✅ Kural Tabanlı Tarama</span>
+        <span class="hero-pill">🤖 AI Cümle Güçlendirme</span>
+        <span class="hero-pill">🔒 Verileriniz Saklanmaz (KVKK Dostu)</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+
+
+st.divider()
+
+col_left, col_right = st.columns([1, 1.3], gap="large")
+
+with col_left:
+  st.subheader("1. Bilgileri Girin")
+  uploaded_file = st.file_uploader(
+    "CV'nizi yükleyin (PDF, DOCX, PNG, JPG)",
+    type=["pdf", "docx", "png", "jpg", "jpeg"]
+)
+
+
+  job_desc = st.text_area(
+      "Hedef İş İlanı (İsteğe Bağlı)",
+      height=220,
+      placeholder=(
+          "Başvuracağınız iş ilanının gereksinimler kısmını buraya"
+          " yapıştırırsanız anahtar kelime uyumu çok daha net hesaplanır..."
+      ),
+  )
+  use_ai = st.checkbox("Yapay Zeka (Gemini) ile Detaylı Yorumla", value=True)
+  analyze_btn = st.button(
+      "🚀 CV'yi Analiz Et", type="primary", use_container_width=True
+  )
+
+with col_right:
+  st.subheader("2. Analiz Sonuçları")
+
+  if not analyze_btn:
+    st.info(
+        "Sol taraftan PDF CV'nizi yükleyip **CV'yi Analiz Et** butonuna"
+        " tıklayın."
+    )
+  elif uploaded_file is None:
+    st.warning("Lütfen önce bir PDF dosyası yükleyin.")
+  else:
+    with st.spinner("PDF okunuyor ve ATS kuralları çalıştırılıyor..."):
+     parsed = extract_text_from_cv(uploaded_file)
+     if parsed.get("success") and parsed.get("used_ocr"):
+      st.info("🔍 Görsel / taranmış içerik tespit edildi ve **Gemini Vision OCR** ile metne dönüştürüldü.")
+
+
+    if not parsed["success"]:
+      st.error(parsed["error"])
+    else:
+      rule_result = run_rule_checks(
+          cv_text=parsed["text"],
+          page_count=parsed["page_count"],
+          job_desc=job_desc,
+      )
+
+      rule_score = rule_result["score"]
+
+      # Yapay zeka analizi açıksa çalıştır
+      ai_result = None
+      if use_ai:
+        with st.spinner("Yapay zeka CV'nizi ve cümlelerinizi inceliyor..."):
+          ai_result = analyze_cv_with_ai(parsed["text"], job_desc)
+
+      # Genel Skor Hesabı
+      if ai_result and ai_result["success"]:
+        ai_score = int(ai_result["data"].get("ai_score", rule_score))
+        final_score = int((rule_score * 0.4) + (ai_score * 0.6))
+        verdict = ai_result["data"].get("verdict", "Riskli")
+      else:
+        final_score = rule_score
+        if final_score >= 75:
+          verdict = "Geçer"
+        elif final_score >= 50:
+          verdict = "Riskli"
+        else:
+          verdict = "Geçmez"
+
+      # Skor Kartları
+      m1, m2, m3 = st.columns(3)
+      m1.metric("Genel ATS Skoru", f"{final_score} / 100")
+      m2.metric("Kural Skoru", f"{rule_score} / 100")
+      m3.metric("Durum", verdict)
+
+      if final_score >= 75:
+        st.success(
+            "Tebrikler! CV'nizin ATS filtrelerinden geçme ihtimali **yüksek**."
+        )
+      elif final_score >= 50:
+        st.warning(
+            "Dikkat! CV'niz **riskli** bölgede. Aşağıdaki eksikleri tamamlamak"
+            " şansınızı ciddi artırır."
+        )
+      else:
+        st.error(
+            "CV'niz mevcut haliyle ATS'de **elenme riski** taşıyor. Acil"
+            " düzenleme önerilerine göz atın."
+        )
+
+      st.progress(final_score / 100)
+                  
+
+      # --- GÖRSEL ATS SKOR DAĞILIM GRAFİĞİ ---
+      st.markdown("#### 📊 Kriter Bazlı ATS Dağılımı")
+      effective_ai_score = (
+      int(ai_result["data"].get("ai_score", rule_score))
+      if (ai_result and ai_result["success"])
+      else rule_score
+      )
+      radar_fig = create_ats_radar_chart(
+                rule_result=rule_result,
+                ai_score=effective_ai_score,
+                has_job_desc=bool(job_desc.strip()),
+            )
+      st.plotly_chart(radar_fig, use_container_width=True)
+      # --- PDF RAPOR İNDİRME BUTONU ---
+      pdf_bytes = generate_pdf_report(
+    final_score=final_score,
+    rule_score=rule_score,
+    verdict=verdict,
+    rule_result=rule_result,
+    ai_result=ai_result,
+)
+      st.download_button(
+    label="📥 Analiz Raporunu İndir (PDF)",
+    data=pdf_bytes,
+    file_name="ATS_Analiz_Raporu.pdf",
+    mime="application/pdf",
+    use_container_width=True,
+)
+
+
+    
+
+      # Sekmeli Sonuç Görünümü
+      tab1, tab2, tab3 = st.tabs([
+          "✅ Kural Tabanlı Kontroller",
+          "🤖 Yapay Zeka Yorumu",
+          "📄 Okunan Metin",
+      ])
+
+      with tab1:
+        st.markdown("#### İletişim Bilgileri")
+        c = rule_result["contact"]
+        st.write(f"{'✅' if c['email'] else '❌'} E-posta adresi")
+        st.write(f"{'✅' if c['phone'] else '❌'} Telefon numarası")
+        st.write(f"{'✅' if c['linkedin'] else '❌'} LinkedIn bağlantısı")
+        st.write(f"{'✅' if c['github'] else '❌'} GitHub bağlantısı")
+
+        st.markdown("#### Biçim ve Uzunluk")
+        f = rule_result["format"]
+        st.write(
+            f"{'✅' if f['length_ok'] else '⚠️'} Kelime sayısı:"
+            f" **{f['word_count']}** (İdeal: 150–950)"
+        )
+        st.write(
+            f"{'✅' if f['pages_ok'] else '⚠️'} Sayfa sayısı:"
+            f" **{f['page_count']}** (İdeal: 1–2)"
+        )
+
+        st.markdown("#### Standart Bölüm Başlıkları")
+        s = rule_result["sections"]
+        if s["found"]:
+          st.write("**Bulunanlar:** " + ", ".join(s["found"]))
+        if s["missing"]:
+          st.write("**Eksik Olanlar:** " + ", ".join(s["missing"]))
+
+        if job_desc.strip():
+          st.markdown("#### İş İlanı Anahtar Kelime Eşleşmesi")
+          k = rule_result["keywords"]
+          st.write(f"**Eşleşme Oranı:** %{k['match_rate']}")
+          if k["matched"]:
+            st.write("**Eşleşenler:** " + ", ".join(k["matched"]))
+          if k["missing"]:
+            st.write("**Eksik Görünebilenler:** " + ", ".join(k["missing"]))
+
+      with tab2:
+        if not use_ai:
+          st.info("Yapay zeka analizi seçeneği kapalı.")
+        elif ai_result and not ai_result["success"]:
+          st.error(ai_result["error"])
+        elif ai_result and ai_result["success"]:
+          data = ai_result["data"]
+          st.markdown("#### Genel Değerlendirme")
+          st.write(data.get("summary", ""))
+
+          st.markdown("#### Eksik Kritik Yetkinlikler")
+          for skill in data.get("missing_skills", []):
+            st.write(f"- {skill}")
+
+          st.markdown("#### Güçlendirilebilecek Cümleler")
+          for item in data.get("bullet_improvements", []):
+            with st.expander(f"Örnek: {item.get('original', '')[:65]}..."):
+              st.write(f"**Mevcut:** {item.get('original', '')}")
+              st.write(f"**Önerilen:** {item.get('improved', '')}")
+              st.caption(f"💡 {item.get('reason', '')}")
+
+          st.markdown("#### Acil Aksiyon Planı")
+          for i, step in enumerate(data.get("action_plan", []), 1):
+            st.write(f"{i}. {step}")
+
+      with tab3:
+        st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
+        st.text_area("Ham Metin", value=parsed["text"], height=300)
+       
+

@@ -1,0 +1,8 @@
+streamlit
+pdfplumber
+google-genai
+python-dotenv
+python-docx
+plotly
+fpdf2
+Pillow

@@ -1,0 +1,7 @@
+[theme]
+primaryColor = "#2563EB"           # Butonlar ve vurgular için kurumsal mavi
+backgroundColor = "#F8FAFC"        # Hafif kırık beyaz arka plan (gözü yormaz)
+secondaryBackgroundColor = "#FFFFFF" # Kartlar ve kutular için saf beyaz
+textColor = "#0F172A"              # Koyu lacivert/siyah okunaklı metin
+font = "sans serif"
+backgroundColor = "#0F172A", secondaryBackgroundColor = "#1E293B", textColor = "#F8FAFC"
