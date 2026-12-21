@@ -1,13 +1,30 @@
+import re
 from fpdf import FPDF
 
 
-def clean_text(text: str) -> str:
+def _break_long_words(text: str, max_len: int = 55) -> str:
+    """FPDF'nin satır kıramayıp hata vermemesi için boşluksuz çok uzun kelimeleri/linkleri böler."""
+    def _splitter(match):
+        word = match.group(0)
+        return " ".join(
+            word[i : i + max_len] for i in range(0, len(word), max_len)
+        )
+
+    return re.sub(rf"\S{{{max_len + 1},}}", _splitter, text)
+
+
+def clean_text(text) -> str:
     """
-    Standart PDF fontlarında (Helvetica) Türkçe karakter hatası almamak için
-    özel karakterleri Latin karşılıklarına çevirir.
+    Standart PDF fontlarında (Helvetica) Türkçe karakter veya tip hatası almamak için
+    veriyi string'e çevirir, özel karakterleri Latin karşılıklarına dönüştürür
+    ve çok uzun kesintisiz kelimeleri böler.
     """
+    if text is None:
+        return ""
+    text = str(text)
     if not text:
         return ""
+
     replacements = {
         "ğ": "g",
         "Ğ": "G",
@@ -31,7 +48,9 @@ def clean_text(text: str) -> str:
     }
     for tr_char, en_char in replacements.items():
         text = text.replace(tr_char, en_char)
-    return text.encode("latin-1", "replace").decode("latin-1")
+
+    text = text.encode("latin-1", "replace").decode("latin-1")
+    return _break_long_words(text)
 
 
 def generate_pdf_report(
@@ -90,19 +109,19 @@ def generate_pdf_report(
     pdf.cell(pdf.epw, 8, clean_text("2. Kural Tabanli ATS Kontrolleri"), ln=True)
     pdf.set_font("Helvetica", "", 10)
 
-    c = rule_result["contact"]
-    f = rule_result["format"]
-    s = rule_result["sections"]
+    c = rule_result.get("contact", {})
+    f = rule_result.get("format", {})
+    s = rule_result.get("sections", {})
 
     pdf.set_x(12)
     pdf.multi_cell(
         pdf.epw,
         6,
         clean_text(
-            f"- E-posta: {'Var' if c['email'] else 'Eksik'}  |  "
-            f"Telefon: {'Var' if c['phone'] else 'Eksik'}  |  "
-            f"LinkedIn: {'Var' if c['linkedin'] else 'Eksik'}  |  "
-            f"GitHub: {'Var' if c['github'] else 'Eksik'}"
+            f"- E-posta: {'Var' if c.get('email') else 'Eksik'}  |  "
+            f"Telefon: {'Var' if c.get('phone') else 'Eksik'}  |  "
+            f"LinkedIn: {'Var' if c.get('linkedin') else 'Eksik'}  |  "
+            f"GitHub: {'Var' if c.get('github') else 'Eksik'}"
         ),
     )
     pdf.set_x(12)
@@ -110,18 +129,18 @@ def generate_pdf_report(
         pdf.epw,
         6,
         clean_text(
-            f"- Kelime Sayisi: {f['word_count']} (Ideal: 150-950)  |  "
-            f"Sayfa Sayisi: {f['page_count']} (Ideal: 1-2)"
+            f"- Kelime Sayisi: {f.get('word_count', 0)} (Ideal: 150-950)  |  "
+            f"Sayfa Sayisi: {f.get('page_count', 0)} (Ideal: 1-2)"
         ),
     )
-    if s["found"]:
+    if s.get("found"):
         pdf.set_x(12)
         pdf.multi_cell(
             pdf.epw,
             6,
             clean_text(f"- Bulunan Bolumler: {', '.join(s['found'])}"),
         )
-    if s["missing"]:
+    if s.get("missing"):
         pdf.set_x(12)
         pdf.multi_cell(
             pdf.epw,
@@ -132,7 +151,7 @@ def generate_pdf_report(
 
     # --- YAPAY ZEKA YORUMU (Varsa) ---
     if ai_result and ai_result.get("success"):
-        data = ai_result["data"]
+        data = ai_result.get("data", {})
 
         pdf.set_x(12)
         pdf.set_font("Helvetica", "B", 13)
@@ -167,7 +186,7 @@ def generate_pdf_report(
 
         # Kategori Bazlı Puanlar
         cat_scores = data.get("category_scores", {})
-        if cat_scores:
+        if isinstance(cat_scores, dict) and cat_scores:
             pdf.set_x(12)
             pdf.set_font("Helvetica", "B", 11)
             pdf.cell(
@@ -189,7 +208,7 @@ def generate_pdf_report(
 
         # Kırmızı Bayraklar
         red_flags = data.get("red_flags", [])
-        if red_flags:
+        if isinstance(red_flags, list) and red_flags:
             pdf.set_x(12)
             pdf.set_font("Helvetica", "B", 11)
             pdf.cell(
@@ -206,7 +225,7 @@ def generate_pdf_report(
 
         # Eksik Yetkinlikler
         missing_skills = data.get("missing_skills", [])
-        if missing_skills:
+        if isinstance(missing_skills, list) and missing_skills:
             pdf.set_x(12)
             pdf.set_font("Helvetica", "B", 11)
             pdf.cell(
@@ -220,7 +239,7 @@ def generate_pdf_report(
 
         # Anahtar Kelime Köprüsü
         kw_bridge = data.get("keyword_bridge", [])
-        if kw_bridge:
+        if isinstance(kw_bridge, list) and kw_bridge:
             pdf.set_x(12)
             pdf.set_font("Helvetica", "B", 11)
             pdf.cell(
@@ -231,6 +250,8 @@ def generate_pdf_report(
             )
             pdf.set_font("Helvetica", "", 10)
             for item in kw_bridge:
+                if not isinstance(item, dict):
+                    continue
                 pdf.set_x(12)
                 pdf.multi_cell(
                     pdf.epw,
@@ -244,7 +265,7 @@ def generate_pdf_report(
 
         # Cümle Güçlendirme Önerileri
         improvements = data.get("bullet_improvements", [])
-        if improvements:
+        if isinstance(improvements, list) and improvements:
             pdf.set_x(12)
             pdf.set_font("Helvetica", "B", 11)
             pdf.cell(
@@ -255,6 +276,8 @@ def generate_pdf_report(
             )
             pdf.set_font("Helvetica", "", 10)
             for item in improvements:
+                if not isinstance(item, dict):
+                    continue
                 pdf.set_x(12)
                 pdf.multi_cell(
                     pdf.epw,
@@ -271,7 +294,7 @@ def generate_pdf_report(
 
         # Mülakat Soruları Simülasyonu
         questions = data.get("interview_questions", [])
-        if questions:
+        if isinstance(questions, list) and questions:
             pdf.set_x(12)
             pdf.set_font("Helvetica", "B", 11)
             pdf.cell(
@@ -282,6 +305,8 @@ def generate_pdf_report(
             )
             pdf.set_font("Helvetica", "", 10)
             for idx, q in enumerate(questions, 1):
+                if not isinstance(q, dict):
+                    continue
                 pdf.set_x(12)
                 pdf.multi_cell(
                     pdf.epw,
@@ -296,7 +321,7 @@ def generate_pdf_report(
 
         # Acil Aksiyon Planı
         action_plan = data.get("action_plan", [])
-        if action_plan:
+        if isinstance(action_plan, list) and action_plan:
             pdf.set_x(12)
             pdf.set_font("Helvetica", "B", 11)
             pdf.cell(pdf.epw, 7, clean_text("Acil Aksiyon Plani:"), ln=True)
