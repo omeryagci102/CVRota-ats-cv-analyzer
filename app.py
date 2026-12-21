@@ -9,6 +9,15 @@ from pdf_report import generate_pdf_report, generate_templated_cv_pdf
 import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
+from ai_analyzer import (
+    analyze_cv_with_ai,
+    ask_hr_assistant,
+    evaluate_interview_answer,
+    extract_cv_to_template_json,
+    generate_mock_interview_report,
+    run_mock_interview_turn,
+)
+
 
 @st.cache_data(show_spinner=False, ttl=3600)
 def cached_analyze_cv_with_ai(cv_text: str, job_desc: str, seniority: str):
@@ -967,6 +976,234 @@ else:
                     st.markdown("#### Acil Aksiyon Planı")
                     for i, step in enumerate(data.get("action_plan", []), 1):
                         st.write(f"{i}. {step}")
+
+    st.divider()
+    st.subheader("🎤 Gerçekçi Mülakat Simülatörü")
+
+    if "last_analysis" not in st.session_state:
+        st.info(
+            "Önce yukarıdan CV'nizi yükleyip analiz edin; ardından burada "
+            "CV'nize ve hedef iş ilanınıza özel gerçekçi bir mülakat "
+            "simülasyonu başlatabilirsiniz."
+        )
+    else:
+        # Oturum durumunu güvenli başlat
+        if "mock_active" not in st.session_state:
+            st.session_state["mock_active"] = False
+            st.session_state["mock_finished"] = False
+            st.session_state["mock_history"] = []
+            st.session_state["mock_evaluations"] = []
+            st.session_state["mock_q_index"] = 0
+            st.session_state["mock_total_q"] = 5
+            st.session_state["mock_report"] = None
+
+        # --- AYARLAR PANELİ (Mülakat başlamadan önce veya bittikten sonra) ---
+        if not st.session_state["mock_active"]:
+            with st.container(border=True):
+                st.markdown("##### ⚙️ Mülakat Ayarları")
+                sc1, sc2, sc3 = st.columns(3)
+                m_type = sc1.selectbox(
+                    "Mülakat Türü",
+                    options=[
+                        "Karma (İK + Teknik)",
+                        "İK / Davranışsal",
+                        "Teknik / Rol Bazlı",
+                    ],
+                )
+                m_style = sc2.selectbox(
+                    "Mülakatçı Tavrı",
+                    options=[
+                        "Gerçekçi Kurumsal",
+                        "Destekleyici İK Koçu",
+                        "Zorlayıcı Teknik Lider",
+                    ],
+                )
+                m_count = sc3.selectbox(
+                    "Soru Sayısı",
+                    options=[3, 5, 7],
+                    index=1,
+                )
+
+                if st.button(
+                    "🎬 Mülakatı Başlat",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    st.session_state["mock_type"] = m_type
+                    st.session_state["mock_style"] = m_style
+                    st.session_state["mock_total_q"] = int(m_count)
+                    st.session_state["mock_history"] = []
+                    st.session_state["mock_evaluations"] = []
+                    st.session_state["mock_q_index"] = 0
+                    st.session_state["mock_finished"] = False
+                    st.session_state["mock_report"] = None
+
+                    with st.spinner("Mülakatçı odaya bağlanıyor ve ilk soruyu hazırlıyor..."):
+                        first_turn = run_mock_interview_turn(
+                            cv_text=st.session_state.get("last_cv_text", ""),
+                            job_desc=st.session_state.get("last_job_desc", ""),
+                            seniority=st.session_state.get("last_seniority", "Genel"),
+                            interview_type=m_type,
+                            interviewer_style=m_style,
+                            total_questions=int(m_count),
+                            question_index=0,
+                            history=[],
+                            user_answer="",
+                        )
+                    if first_turn["success"]:
+                        msg = first_turn["data"].get("interviewer_message", "")
+                        st.session_state["mock_history"].append(
+                            {"role": "interviewer", "content": msg}
+                        )
+                        st.session_state["mock_q_index"] = 1
+                        st.session_state["mock_active"] = True
+                        st.rerun()
+                    else:
+                        st.error(first_turn["error"])
+
+        # --- AKTİF MÜLAKAT EKRANI ---
+        if st.session_state["mock_active"] or st.session_state["mock_finished"]:
+            total_q = st.session_state["mock_total_q"]
+            evals = st.session_state["mock_evaluations"]
+            avg_live = (
+                int(sum(e.get("score", 0) for e in evals) / max(1, len(evals)))
+                if evals
+                else None
+            )
+
+            top_l, top_m, top_r = st.columns([2, 1, 1])
+            shown_q = min(st.session_state["mock_q_index"], total_q)
+            top_l.caption(
+                f"**{st.session_state.get('mock_type', 'Mülakat')}** | "
+                f"{st.session_state.get('mock_style', '')} | "
+                f"Soru **{shown_q} / {total_q}**"
+            )
+            if avg_live is not None:
+                top_m.metric("Anlık Ortalama", f"{avg_live} / 100")
+            if top_r.button("🔄 Yeni Mülakat", use_container_width=True):
+                st.session_state["mock_active"] = False
+                st.session_state["mock_finished"] = False
+                st.session_state["mock_history"] = []
+                st.session_state["mock_evaluations"] = []
+                st.session_state["mock_q_index"] = 0
+                st.session_state["mock_report"] = None
+                st.rerun()
+
+            st.progress(len(evals) / max(1, total_q))
+
+            # Sohbet geçmişi
+            for h in st.session_state["mock_history"]:
+                if h["role"] == "interviewer":
+                    with st.chat_message("assistant"):
+                        st.markdown(h["content"])
+                else:
+                    with st.chat_message("user"):
+                        st.markdown(h["content"])
+
+            # Son cevabın anlık İK notu
+            if evals and not st.session_state["mock_finished"]:
+                last_ev = evals[-1]
+                with st.expander(
+                    f"📊 Son Cevap Puanı: {last_ev.get('score', 0)}/100 — Koç Notunu Gör",
+                    expanded=True,
+                ):
+                    st.write(f"**✅ Güçlü:** {last_ev.get('strength', '')}")
+                    st.write(f"**⚠️ Eksik:** {last_ev.get('missing', '')}")
+                    st.caption(f"💡 **İpucu:** {last_ev.get('better_tip', '')}")
+
+            # Cevap yazma formu (mülakat bitmediyse)
+            if st.session_state["mock_active"] and not st.session_state["mock_finished"]:
+                with st.form("mock_answer_form", clear_on_submit=True):
+                    cand_ans = st.text_area(
+                        "Cevabınızı yazın:",
+                        height=120,
+                        placeholder="Gerçek bir mülakattaymış gibi net, örnekli ve STAR formatında yanıtlayın...",
+                    )
+                    submitted = st.form_submit_button(
+                        "📤 Cevabı Gönder", type="primary", use_container_width=True
+                    )
+                if submitted:
+                    if not cand_ans.strip():
+                        st.warning("Lütfen göndermeden önce bir cevap yazın.")
+                    else:
+                        current_q_idx = st.session_state["mock_q_index"]
+                        st.session_state["mock_history"].append(
+                            {"role": "candidate", "content": cand_ans.strip()}
+                        )
+                        with st.spinner("Cevabınız değerlendiriliyor..."):
+                            turn_res = run_mock_interview_turn(
+                                cv_text=st.session_state.get("last_cv_text", ""),
+                                job_desc=st.session_state.get("last_job_desc", ""),
+                                seniority=st.session_state.get("last_seniority", "Genel"),
+                                interview_type=st.session_state.get("mock_type", "Karma"),
+                                interviewer_style=st.session_state.get("mock_style", "Gerçekçi Kurumsal"),
+                                total_questions=total_q,
+                                question_index=current_q_idx,
+                                history=st.session_state["mock_history"][:-1],
+                                user_answer=cand_ans.strip(),
+                            )
+                        if turn_res["success"]:
+                            t_data = turn_res["data"]
+                            ev = t_data.get("evaluation")
+                            if isinstance(ev, dict):
+                                st.session_state["mock_evaluations"].append(ev)
+
+                            interviewer_msg = t_data.get("interviewer_message", "")
+                            if interviewer_msg:
+                                st.session_state["mock_history"].append(
+                                    {"role": "interviewer", "content": interviewer_msg}
+                                )
+
+                            if current_q_idx >= total_q:
+                                st.session_state["mock_active"] = False
+                                st.session_state["mock_finished"] = True
+                                with st.spinner("Final mülakat karneniz hazırlanıyor..."):
+                                    rep_res = generate_mock_interview_report(
+                                        cv_text=st.session_state.get("last_cv_text", ""),
+                                        job_desc=st.session_state.get("last_job_desc", ""),
+                                        seniority=st.session_state.get("last_seniority", "Genel"),
+                                        interview_type=st.session_state.get("mock_type", "Karma"),
+                                        evaluations=st.session_state["mock_evaluations"],
+                                        history=st.session_state["mock_history"],
+                                    )
+                                    if rep_res["success"]:
+                                        st.session_state["mock_report"] = rep_res["report"]
+                            else:
+                                st.session_state["mock_q_index"] = current_q_idx + 1
+                            st.rerun()
+                        else:
+                            st.error(turn_res["error"])
+
+        # --- FİNAL MÜLAKAT KARNESİ ---
+        if st.session_state.get("mock_finished") and st.session_state.get("mock_report"):
+            rep = st.session_state["mock_report"]
+            st.divider()
+            st.markdown("### 🏆 Final Mülakat Karneniz")
+            rc1, rc2 = st.columns(2)
+            rc1.metric("Genel Mülakat Puanı", f"{rep.get('overall_score', 0)} / 100")
+            rc2.metric("İK Kararı", rep.get("decision", "Değerlendirildi"))
+
+            st.info(rep.get("executive_summary", ""))
+
+            crit = rep.get("criteria", {})
+            if isinstance(crit, dict) and crit:
+                cc1, cc2, cc3, cc4 = st.columns(4)
+                cc1.metric("İletişim", f"{crit.get('communication', 0)}")
+                cc2.metric("Teknik Derinlik", f"{crit.get('technical_depth', 0)}")
+                cc3.metric("STAR Yapısı", f"{crit.get('star_structure', 0)}")
+                cc4.metric("Rol Uyumu", f"{crit.get('role_fit', 0)}")
+
+            st.markdown("**🌟 Güçlü Yönleriniz**")
+            for s in rep.get("top_strengths", []):
+                st.write(f"- ✅ {s}")
+
+            st.markdown("**🔧 Geliştirmeniz Gereken Alanlar**")
+            for imp in rep.get("improvement_areas", []):
+                st.write(f"- ⚠️ {imp}")
+
+            if rep.get("next_prep_step"):
+                st.success(f"**🎯 Bir Sonraki Adım:** {rep['next_prep_step']}")
+               
 
     st.divider()
     st.subheader("💬 İK'cıya Sor (Ön Yazı / LinkedIn / Mülakat Koçu)")

@@ -483,3 +483,186 @@ CV METNİ:
             "success": False,
             "error": f"CV şablona aktarılırken hata oluştu: {str(e)}",
         }
+    def run_mock_interview_turn(
+    cv_text: str,
+    job_desc: str,
+    seniority: str,
+    interview_type: str,
+    interviewer_style: str,
+    total_questions: int,
+    question_index: int,
+    history: list,
+    user_answer: str = "",
+) -> dict:
+     """
+    Gerçekçi çok turlu mülakat simülasyonu için tek bir adım çalıştırır.
+    - question_index == 0 ve user_answer == "" ise ilk soruyu üretir.
+    - Diğer durumlarda adayın son cevabını puanlar (0-100), kısa bir İK
+      geri bildirimi yazar ve bir sonraki soruyu (veya takip sorusunu) sorar.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
+        return {"success": False, "error": "GEMINI_API_KEY bulunamadı."}
+
+    try:
+        client = genai.Client(api_key=api_key)
+
+        transcript_lines = []
+        for h in history:
+            role_label = "İK / Mülakatçı" if h.get("role") == "interviewer" else "Aday"
+            transcript_lines.append(f"{role_label}: {h.get('content', '')}")
+        transcript_text = "\n".join(transcript_lines) if transcript_lines else "(Mülakat yeni başlıyor.)"
+
+        is_first = (question_index == 0 and not user_answer.strip())
+        is_last_answer = (question_index >= total_questions and bool(user_answer.strip()))
+
+        job_block = (
+            f"\nHEDEF İŞ İLANI:\n{job_desc[:2000]}"
+            if job_desc and job_desc.strip()
+            else "\n(Hedef iş ilanı verilmedi; CV ve seviyeye göre genel sektör standardı kullan.)"
+        )
+
+        if is_first:
+            task_instruction = (
+                "Mülakatı profesyonel, doğal ve gerçekçi bir selamlama ile başlat "
+                "ve adaya 1. soruyu sor. 'evaluation' alanını null bırak."
+            )
+        elif is_last_answer:
+            task_instruction = (
+                "Aday son soruya cevap verdi. Bu cevabı 0-100 arasında puanla, "
+                "kısa ama keskin bir geri bildirim yaz ve mülakatı nazikçe sonlandır. "
+                "'next_question' alanını boş string \"\" bırak."
+            )
+        else:
+            task_instruction = (
+                f"Aday {question_index}. soruya cevap verdi. Önce cevabı 0-100 arasında "
+                "puanla ve gerçekçi bir İK koçu geri bildirimi ver (neyi iyi yaptı, "
+                "hangi somut detayı kaçırdı). Ardından mülakat akışına göre "
+                f"{question_index + 1}. soruyu (gerekirse önceki cevaba bağlı doğal "
+                "bir takip sorusu dahil ederek) sor."
+            )
+
+        prompt = f"""
+Sen gerçek bir şirkette görev yapan kıdemli bir mülakatçısın.
+- Mülakat Türü: {interview_type}
+- Mülakatçı Tavrı / Zorluk: {interviewer_style}
+- Aday Seviyesi: {seniority}
+- Toplam Soru Sayısı: {total_questions}
+{job_block}
+
+ADAYIN CV ÖZETİ:
+{cv_text[:2800]}
+
+ŞU ANA KADARKİ MÜLAKAT DİYALOĞU:
+{transcript_text}
+
+{f'ADAYIN SON CEVABI:{chr(10)}{user_answer}' if user_answer.strip() else ''}
+
+GÖREVİN:
+{task_instruction}
+
+Yanıtını SADECE aşağıdaki JSON şemasına birebir uyan geçerli bir JSON olarak döndür:
+{{
+  "interviewer_message": "Mülakatçının adaya doğrudan söylediği doğal Türkçe cümle (selamlama/geçiş + varsa soru).",
+  "next_question": "Sorulan yeni sorunun kendisi (son cevapsa boş string).",
+  "evaluation": {{
+    "score": 0 ile 100 arası tam sayı,
+    "strength": "Cevaptaki en güçlü nokta (1 cümle)",
+    "missing": "Cevapta eksik kalan kritik nokta (1 cümle)",
+    "better_tip": "STAR formatında daha güçlü nasıl cevaplanabilirdi (1-2 cümle)"
+  }} veya ilk soruysa null
+}}
+"""
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            temperature=0.3,
+        )
+        raw_text = generate_with_retry(
+            client=client,
+            contents=prompt,
+            config=config,
+            model="gemini-3.5-flash-lite",
+        )
+        data = _safe_parse_json(raw_text)
+        return {"success": True, "data": data}
+
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"Mülakat adımı çalıştırılamadı: {str(e)}",
+        }
+
+
+def generate_mock_interview_report(
+    cv_text: str,
+    job_desc: str,
+    seniority: str,
+    interview_type: str,
+    evaluations: list,
+    history: list,
+) -> dict:
+    """
+    Tamamlanan mülakatın tüm soru-cevaplarını ve puanlarını okuyarak
+    kapsamlı bir final mülakat karnesi üretir.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
+        return {"success": False, "error": "GEMINI_API_KEY bulunamadı."}
+
+    try:
+        client = genai.Client(api_key=api_key)
+
+        transcript_text = "\n".join(
+            f"{'Mülakatçı' if h.get('role') == 'interviewer' else 'Aday'}: {h.get('content', '')}"
+            for h in history
+        )
+        scores = [int(e.get("score", 0)) for e in evaluations if isinstance(e, dict)]
+        avg_score = int(sum(scores) / max(1, len(scores))) if scores else 0
+
+        prompt = f"""
+Sen 15+ yıl deneyimli bir İK Direktörüsün. Tamamlanan bu mülakatı değerlendirip
+adaya profesyonel bir final mülakat karnesi hazırla.
+
+- Seviye: {seniority}
+- Mülakat Türü: {interview_type}
+- Adayın Anlık Ortalama Puanı: {avg_score} / 100
+{f'HEDEF İŞ İLANI:{chr(10)}{job_desc[:1500]}' if job_desc and job_desc.strip() else ''}
+
+MÜLAKAT DİYALOG KAYDI:
+{transcript_text}
+
+Yanıtını SADECE aşağıdaki geçerli JSON şemasında döndür:
+{{
+  "overall_score": {avg_score},
+  "decision": "Güçlü Olumlu" veya "Olumlu" veya "Kararsız" veya "Geliştirilmeli",
+  "executive_summary": "Adayın mülakat performansına dair 2-3 cümlelik net yönetici özeti.",
+  "criteria": {{
+    "communication": 0-100,
+    "technical_depth": 0-100,
+    "star_structure": 0-100,
+    "role_fit": 0-100
+  }},
+  "top_strengths": ["Güçlü yön 1", "Güçlü yön 2", "Güçlü yön 3"],
+  "improvement_areas": ["Geliştirilecek alan 1", "Geliştirilecek alan 2"],
+  "next_prep_step": "Bir sonraki gerçek mülakattan önce yapması gereken en kritik 1 çalışma önerisi"
+}}
+"""
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            temperature=0.2,
+        )
+        raw_text = generate_with_retry(
+            client=client,
+            contents=prompt,
+            config=config,
+            model="gemini-3.5-flash-lite",
+        )
+        data = _safe_parse_json(raw_text)
+        return {"success": True, "report": data}
+
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"Mülakat karnesi oluşturulamadı: {str(e)}",
+        }
+
