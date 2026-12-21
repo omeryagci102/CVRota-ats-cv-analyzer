@@ -1,3 +1,4 @@
+import html
 from ai_analyzer import (
     analyze_cv_with_ai,
     ask_hr_assistant,
@@ -85,6 +86,30 @@ def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool)
     return fig
 
 
+def render_keyword_badges(keywords: list, badge_type: str = "matched") -> str:
+    """Anahtar kelimeleri yeşil (eşleşen) veya kırmızı (eksik) HTML rozetleri olarak döndürür."""
+    if not keywords:
+        return ""
+    if badge_type == "matched":
+        bg = "rgba(16, 185, 129, 0.16)"
+        border = "rgba(16, 185, 129, 0.45)"
+        color = "#10B981"
+        icon = "✓ "
+    else:
+        bg = "rgba(239, 68, 68, 0.16)"
+        border = "rgba(239, 68, 68, 0.45)"
+        color = "#EF4444"
+        icon = "✕ "
+
+    chips = "".join(
+        f'<span style="display:inline-block; background:{bg}; border:1px solid {border}; '
+        f'color:{color}; padding:4px 10px; border-radius:999px; font-size:0.84rem; '
+        f'font-weight:600; margin:3px 6px 3px 0;">{icon}{html.escape(str(kw))}</span>'
+        for kw in keywords
+    )
+    return f'<div style="display:flex; flex-wrap:wrap; margin-top:4px; margin-bottom:10px;">{chips}</div>'
+
+
 def _init_template_state():
     if "cv_template" not in st.session_state:
         st.session_state["cv_template"] = {
@@ -114,11 +139,10 @@ st.set_page_config(
 st.markdown(
     """
 <style>
-        .block-container {
+    .block-container {
         padding-top: 4.2rem;
         padding-bottom: 2.5rem;
     }
-
     .hero-banner {
         background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #2563EB 100%);
         padding: 2rem 2.3rem;
@@ -251,7 +275,6 @@ if st.session_state["app_mode"] == "builder":
         unsafe_allow_html=True,
     )
 
-    # Tıklanabilir Adım Çubuğu
     s_cols = st.columns(len(steps_info))
     for i, (s_num, s_label) in enumerate(steps_info):
         if s_cols[i].button(
@@ -266,10 +289,8 @@ if st.session_state["app_mode"] == "builder":
     st.progress(step / len(steps_info))
     st.divider()
 
-    # Tam genişlikte ferah form alanı
     _, center_col, _ = st.columns([0.08, 0.84, 0.08])
     with center_col:
-        # --- ADIM 1: ŞABLON & AI OTOMATİK DOLDURMA ---
         if step == 1:
             st.subheader("1. Adım: Şablon Seçin & Hızlı Başlayın")
             st.write(
@@ -315,7 +336,6 @@ if st.session_state["app_mode"] == "builder":
                     "tüm bilgileri buraya tek tıkla otomatik aktarabilirsiniz."
                 )
 
-        # --- ADIM 2: KİŞİSEL BİLGİLER & ÖZET ---
         elif step == 2:
             st.subheader("2. Adım: Kişisel Bilgiler & Profesyonel Özet")
             tpl["full_name"] = st.text_input("Ad Soyad *", value=tpl.get("full_name", ""))
@@ -346,7 +366,6 @@ if st.session_state["app_mode"] == "builder":
                 placeholder="Kendinizi, güçlü yönlerinizi ve kariyer hedefinizi kısaca özetleyin...",
             )
 
-        # --- ADIM 3: DENEYİM ---
         elif step == 3:
             st.subheader("3. Adım: İş & Staj Deneyimleri")
             for idx, exp in enumerate(tpl.get("experience", [])):
@@ -375,7 +394,6 @@ if st.session_state["app_mode"] == "builder":
                 tpl["experience"].append({"role": "", "company": "", "dates": "", "bullets": ""})
                 st.rerun()
 
-        # --- ADIM 4: EĞİTİM ---
         elif step == 4:
             st.subheader("4. Adım: Eğitim Bilgileri")
             for idx, ed in enumerate(tpl.get("education", [])):
@@ -401,7 +419,6 @@ if st.session_state["app_mode"] == "builder":
                 tpl["education"].append({"degree": "", "school": "", "dates": "", "details": ""})
                 st.rerun()
 
-        # --- ADIM 5: PROJELER, YETKİNLİKLER & SERTİFİKALAR ---
         elif step == 5:
             st.subheader("5. Adım: Projeler, Yetkinlikler & Sertifikalar")
             for idx, proj in enumerate(tpl.get("projects", [])):
@@ -434,7 +451,6 @@ if st.session_state["app_mode"] == "builder":
                 height=90,
             )
 
-        # --- ADIM 6: ŞABLON SEÇİMİ & PDF İNDİRME ---
         elif step == 6:
             st.subheader("6. Adım: CV'niz Hazır — Şablon Seçip İndirin")
             st.success("Tüm adımları tamamladınız! Aşağıdan dilediğiniz şablonu seçip PDF olarak indirebilirsiniz.")
@@ -463,7 +479,6 @@ if st.session_state["app_mode"] == "builder":
                 use_container_width=True,
             )
 
-        # Alt Geri / Devam Et Butonları (Adım 1-5)
         if step < 6:
             st.write("")
             st.divider()
@@ -585,6 +600,13 @@ else:
                     else:
                         verdict = "Geçmez"
 
+                # Önceki analiz varsa skorlarını karşılaştırma için sakla
+                if "last_analysis" in st.session_state:
+                    st.session_state["prev_analysis_scores"] = {
+                        "final_score": st.session_state["last_analysis"]["final_score"],
+                        "rule_score": st.session_state["last_analysis"]["rule_score"],
+                    }
+
                 st.session_state["last_analysis"] = {
                     "parsed": parsed,
                     "rule_result": rule_result,
@@ -603,12 +625,11 @@ else:
     with col_right:
         st.subheader("2. Analiz Sonuçları")
 
-                        # Önceki analiz varsa skorlarını karşılaştırma için sakla
-        if "last_analysis" in st.session_state:
-                    st.session_state["prev_analysis_scores"] = {
-                        "final_score": st.session_state["last_analysis"]["final_score"],
-                        "rule_score": st.session_state["last_analysis"]["rule_score"],
-                    }
+        if "last_analysis" not in st.session_state:
+            st.info(
+                "Sol taraftan CV'nizi yükleyip **CV'yi Analiz Et** butonuna"
+                " tıklayın."
+            )
         else:
             res = st.session_state["last_analysis"]
             parsed = res["parsed"]
@@ -626,6 +647,7 @@ else:
                     " Vision OCR** ile metne dönüştürüldü."
                 )
 
+            # 1. MADDE: Önceki vs. Yeni CV Skor Karşılaştırması (Delta)
             prev_scores = st.session_state.get("prev_analysis_scores")
             final_delta = None
             rule_delta = None
@@ -639,7 +661,6 @@ else:
             m1.metric("Genel ATS Skoru", f"{final_score} / 100", delta=final_delta)
             m2.metric("Kural Skoru", f"{rule_score} / 100", delta=rule_delta)
             m3.metric("Durum", verdict)
-
 
             if final_score >= 75:
                 st.success(
@@ -728,15 +749,22 @@ else:
                 if s["missing"]:
                     st.write("**Eksik Olanlar:** " + ", ".join(s["missing"]))
 
+                # 2. MADDE: İş İlanı Renkli Anahtar Kelime Rozetleri
                 if has_job_desc:
-                    st.markdown("#### İş İlanı Anahtar Kelime Eşleşmesi")
+                    st.markdown("#### 🏷️ İş İlanı Anahtar Kelime Eşleşmesi")
                     k = rule_result["keywords"]
                     st.write(f"**Eşleşme Oranı:** %{k['match_rate']}")
                     if k["matched"]:
-                        st.write("**Eşleşenler:** " + ", ".join(k["matched"]))
+                        st.markdown("**Eşleşen Anahtar Kelimeler:**")
+                        st.markdown(
+                            render_keyword_badges(k["matched"], "matched"),
+                            unsafe_allow_html=True,
+                        )
                     if k["missing"]:
-                        st.write(
-                            "**Eksik Görünebilenler:** " + ", ".join(k["missing"])
+                        st.markdown("**Eksik Görünebilen Anahtar Kelimeler:**")
+                        st.markdown(
+                            render_keyword_badges(k["missing"], "missing"),
+                            unsafe_allow_html=True,
                         )
 
             with tab2:
