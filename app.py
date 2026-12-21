@@ -1,4 +1,3 @@
-import html
 from ai_analyzer import (
     analyze_cv_with_ai,
     ask_hr_assistant,
@@ -84,142 +83,6 @@ def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool)
     )
 
     return fig
-
-
-def render_cv_preview_html(template: dict, style: str) -> str:
-    """Seçilen şablona göre A4 görünümlü canlı HTML/CSS CV önizlemesi üretir."""
-    if style == "Minimalist Teknik":
-        primary, accent, use_banner, stripe = "#0F172A", "#2563EB", False, "none"
-    elif style == "Yönetici":
-        primary, accent, use_banner, stripe = "#1E293B", "#0F766E", False, "6px solid #0F766E"
-    else:  # Modern Klasik
-        primary, accent, use_banner, stripe = "#0F172A", "#1E3A8A", True, "none"
-
-    esc = lambda x: html.escape(str(x or ""))
-    name = esc(template.get("full_name") or "AD SOYAD").upper()
-    title = esc(template.get("title") or "")
-    contacts = [
-        esc(template.get(k))
-        for k in ("email", "phone", "location", "linkedin", "github")
-        if str(template.get(k) or "").strip()
-    ]
-    contact_line = " &nbsp;|&nbsp; ".join(contacts)
-
-    if use_banner:
-        header_html = f"""
-        <div style="background:{accent}; color:#FFFFFF; padding:22px 26px; text-align:center;">
-            <div style="font-size:22px; font-weight:800; letter-spacing:0.6px;">{name}</div>
-            {f'<div style="font-size:12.5px; opacity:0.92; margin-top:4px;">{title}</div>' if title else ''}
-            {f'<div style="font-size:10.5px; opacity:0.88; margin-top:6px;">{contact_line}</div>' if contact_line else ''}
-        </div>
-        """
-    else:
-        header_html = f"""
-        <div style="padding:22px 28px 12px 28px; border-bottom:2px solid {accent};">
-            <div style="font-size:23px; font-weight:800; color:{primary};">{name}</div>
-            {f'<div style="font-size:13px; font-weight:600; color:{accent}; margin-top:2px;">{title}</div>' if title else ''}
-            {f'<div style="font-size:10.5px; color:#475569; margin-top:5px;">{contact_line}</div>' if contact_line else ''}
-        </div>
-        """
-
-    def sec_title(t):
-        return (
-            f'<div style="font-size:11.5px; font-weight:800; color:{accent}; '
-            f'text-transform:uppercase; border-bottom:1px solid #CBD5E1; '
-            f'padding-bottom:2px; margin:14px 0 6px 0;">{t}</div>'
-        )
-
-    body_parts = []
-    if str(template.get("summary") or "").strip():
-        body_parts.append(
-            sec_title("Özet")
-            + f'<div style="font-size:11px; color:#1E293B; line-height:1.5;">{esc(template["summary"])}</div>'
-        )
-
-    exp_list = [
-        e for e in (template.get("experience") or [])
-        if isinstance(e, dict) and (e.get("role") or e.get("company"))
-    ]
-    if exp_list:
-        exp_html = sec_title("Deneyim")
-        for e in exp_list:
-            role, comp, dates = esc(e.get("role")), esc(e.get("company")), esc(e.get("dates"))
-            head = f"{role} - {comp}" if (role and comp) else (role or comp)
-            bullets_html = "".join(
-                f'<li style="margin-bottom:2px;">{esc(b.strip().lstrip("-*• ").strip())}</li>'
-                for b in str(e.get("bullets") or "").splitlines()
-                if b.strip().lstrip("-*• ").strip()
-            )
-            exp_html += f"""
-            <div style="margin-bottom:8px;">
-                <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:700; color:{primary};">
-                    <span>{head}</span><span style="font-weight:400; font-style:italic; color:#64748B; font-size:10.5px;">{dates}</span>
-                </div>
-                {f'<ul style="margin:3px 0 0 16px; padding:0; font-size:10.5px; color:#334155; line-height:1.45;">{bullets_html}</ul>' if bullets_html else ''}
-            </div>
-            """
-        body_parts.append(exp_html)
-
-    edu_list = [
-        ed for ed in (template.get("education") or [])
-        if isinstance(ed, dict) and (ed.get("school") or ed.get("degree"))
-    ]
-    if edu_list:
-        edu_html = sec_title("Eğitim")
-        for ed in edu_list:
-            school, deg, dates, det = esc(ed.get("school")), esc(ed.get("degree")), esc(ed.get("dates")), esc(ed.get("details"))
-            edu_html += f"""
-            <div style="margin-bottom:6px;">
-                <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; color:{primary};">
-                    <span>{school or deg}</span><span style="font-weight:400; font-style:italic; color:#64748B; font-size:10.5px;">{dates}</span>
-                </div>
-                {f'<div style="font-size:10.5px; color:#334155;">{deg}</div>' if (school and deg) else ''}
-                {f'<div style="font-size:10px; color:#64748B; font-style:italic;">{det}</div>' if det else ''}
-            </div>
-            """
-        body_parts.append(edu_html)
-
-    proj_list = [
-        p for p in (template.get("projects") or [])
-        if isinstance(p, dict) and p.get("name")
-    ]
-    if proj_list:
-        p_html = sec_title("Projeler")
-        for p in proj_list:
-            pname, tech, desc = esc(p.get("name")), esc(p.get("tech")), esc(p.get("description"))
-            p_html += f"""
-            <div style="margin-bottom:6px; font-size:10.5px; color:#334155;">
-                <span style="font-weight:700; color:{primary};">{pname}</span>{f' <span style="color:#64748B;">({tech})</span>' if tech else ''}
-                {f'<div style="margin-top:1px; line-height:1.4;">- {desc}</div>' if desc else ''}
-            </div>
-            """
-        body_parts.append(p_html)
-
-    if str(template.get("skills") or "").strip():
-        body_parts.append(
-            sec_title("Yetkinlikler")
-            + f'<div style="font-size:10.5px; color:#1E293B; line-height:1.45;">{esc(template["skills"])}</div>'
-        )
-
-    if str(template.get("certificates") or "").strip():
-        certs_html = "".join(
-            f'<li style="margin-bottom:2px;">{esc(c.strip().lstrip("-*• ").strip())}</li>'
-            for c in str(template.get("certificates")).splitlines()
-            if c.strip().lstrip("-*• ").strip()
-        )
-        body_parts.append(
-            sec_title("Sertifikalar ve Eğitimler")
-            + f'<ul style="margin:2px 0 0 16px; padding:0; font-size:10.5px; color:#334155;">{certs_html}</ul>'
-        )
-
-    return f"""
-    <div style="background:#FFFFFF; color:#0F172A; border:1px solid #CBD5E1; border-left:{stripe}; border-radius:8px; box-shadow:0 12px 32px rgba(0,0,0,0.14); overflow:hidden; font-family: Arial, Helvetica, sans-serif; min-height: 620px;">
-        {header_html}
-        <div style="padding:12px 28px 26px 28px;">
-            {''.join(body_parts) if body_parts else '<div style="color:#94A3B8; font-size:12px; padding-top:40px; text-align:center;">Soldaki adımları doldurdukça CV önizlemeniz burada anlık olarak oluşur.</div>'}
-        </div>
-    </div>
-    """
 
 
 def _init_template_state():
@@ -371,7 +234,7 @@ if st.session_state["app_mode"] == "builder":
         (3, "3. Deneyim"),
         (4, "4. Eğitim"),
         (5, "5. Projeler & Yetkinlik"),
-        (6, "6. Önizle & İndir"),
+        (6, "6. İndir"),
     ]
 
     st.markdown(
@@ -380,7 +243,7 @@ if st.session_state["app_mode"] == "builder":
             <div class="hero-badge">✨ Tam Ekran ATS CV Sihirbazı</div>
             <h1 class="hero-title" style="font-size:1.7rem;">Adım Adım Profesyonel CV Oluşturucu</h1>
             <p class="hero-subtitle" style="margin-bottom:0;">
-                Bilgilerinizi adım adım girin veya mevcut CV'nizi tek tıkla içeri aktarın. Sağdaki canlı A4 önizlemesi her değişiklikte anında güncellenir.
+                Bilgilerinizi adım adım girin veya mevcut CV'nizi tek tıkla içeri aktarın. Son adımda seçtiğiniz şablonla doğrudan PDF olarak indirebilirsiniz.
             </p>
         </div>
         """,
@@ -402,185 +265,195 @@ if st.session_state["app_mode"] == "builder":
     st.progress(step / len(steps_info))
     st.divider()
 
-    # 6. adım hariç tüm adımlarda Sol: Form / Sağ: Canlı A4 Önizleme
-    if step < 6:
-        form_col, prev_col = st.columns([1.05, 1.15], gap="large")
-    else:
-        form_col = None
-        prev_col = st.container()
+    # Tam genişlikte ferah form alanı
+    _, center_col, _ = st.columns([0.08, 0.84, 0.08])
+    with center_col:
+        # --- ADIM 1: ŞABLON & AI OTOMATİK DOLDURMA ---
+        if step == 1:
+            st.subheader("1. Adım: Şablon Seçin & Hızlı Başlayın")
+            st.write(
+                "İsterseniz aşağıdan mevcut analiz ettiğiniz CV'yi tek tıkla "
+                "tüm adımlara otomatik aktarabilir veya sıfırdan başlayabilirsiniz."
+            )
 
-    if form_col:
-        with form_col:
-            # --- ADIM 1: ŞABLON & AI OTOMATİK DOLDURMA ---
-            if step == 1:
-                st.subheader("1. Adım: Şablon Seçin & Hızlı Başlayın")
-                st.write(
-                    "İsterseniz aşağıdan mevcut analiz ettiğiniz CV'yi tek tıkla "
-                    "tüm adımlara otomatik aktarabilir veya sıfırdan başlayabilirsiniz."
-                )
+            new_style = st.radio(
+                "🎨 CV Şablon Tasarımı",
+                options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
+                index=["Modern Klasik", "Minimalist Teknik", "Yönetici"].index(style),
+                horizontal=True,
+            )
+            if new_style != style:
+                st.session_state["builder_style"] = new_style
+                style = new_style
 
-                new_style = st.radio(
-                    "🎨 CV Şablon Tasarımı",
-                    options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
-                    index=["Modern Klasik", "Minimalist Teknik", "Yönetici"].index(style),
-                    horizontal=True,
-                )
-                if new_style != style:
-                    st.session_state["builder_style"] = new_style
-                    style = new_style
-
-                st.write("")
-                if "last_cv_text" in st.session_state:
-                    if st.button(
-                        "🤖 Analiz Edilen CV'mi Tüm Adımlara Otomatik Doldur",
-                        type="primary",
-                        use_container_width=True,
-                    ):
-                        last_analysis = st.session_state.get("last_analysis", {})
-                        ai_res = last_analysis.get("ai_result")
-                        with st.spinner("CV bilgileriniz yapay zeka ile tüm adımlara ayrıştırılıyor..."):
-                            ext_res = extract_cv_to_template_json(
-                                cv_text=st.session_state["last_cv_text"],
-                                job_desc=st.session_state.get("last_job_desc", ""),
-                                seniority=st.session_state.get("last_seniority", "Genel"),
-                                ai_data=ai_res["data"] if (ai_res and ai_res.get("success")) else None,
-                            )
-                            if ext_res["success"]:
-                                st.session_state["cv_template"] = ext_res["template"]
-                                st.success("Tüm bilgiler şablona aktarıldı! Şimdi 'Devam Et' butonuna tıklayın.")
-                                st.rerun()
-                            else:
-                                st.error(ext_res["error"])
-                else:
-                    st.info(
-                        "İpucu: Önce **ATS CV Analiz** modunda bir CV yüklerseniz, "
-                        "tüm bilgileri buraya tek tıkla otomatik aktarabilirsiniz."
-                    )
-
-            # --- ADIM 2: KİŞİSEL BİLGİLER & ÖZET ---
-            elif step == 2:
-                st.subheader("2. Adım: Kişisel Bilgiler & Profesyonel Özet")
-                tpl["full_name"] = st.text_input("Ad Soyad *", value=tpl.get("full_name", ""))
-                tpl["title"] = st.text_input("Hedef Unvan / Pozisyon", value=tpl.get("title", ""), placeholder="Örn: Yönetim Bilişim Sistemleri Öğrencisi / Veri Analisti")
-                c1, c2 = st.columns(2)
-                tpl["email"] = c1.text_input("E-posta *", value=tpl.get("email", ""))
-                tpl["phone"] = c2.text_input("Telefon *", value=tpl.get("phone", ""))
-                tpl["location"] = st.text_input("Şehir / Ülke", value=tpl.get("location", ""), placeholder="Örn: İstanbul, Türkiye")
-                l1, l2 = st.columns(2)
-                tpl["linkedin"] = l1.text_input("LinkedIn", value=tpl.get("linkedin", ""), placeholder="linkedin.com/in/...")
-                tpl["github"] = l2.text_input("GitHub", value=tpl.get("github", ""), placeholder="github.com/...")
-                tpl["summary"] = st.text_area(
-                    "Profesyonel Özet (2-3 cümle)",
-                    value=tpl.get("summary", ""),
-                    height=115,
-                    placeholder="Kendinizi, güçlü yönlerinizi ve kariyer hedefinizi kısaca özetleyin...",
-                )
-
-            # --- ADIM 3: DENEYİM ---
-            elif step == 3:
-                st.subheader("3. Adım: İş & Staj Deneyimleri")
-                for idx, exp in enumerate(tpl.get("experience", [])):
-                    with st.container(border=True):
-                        h1, h2 = st.columns([4, 1])
-                        h1.markdown(f"**Deneyim {idx + 1}**")
-                        if len(tpl["experience"]) > 1 and h2.button("🗑️ Sil", key=f"del_exp_{idx}"):
-                            tpl["experience"].pop(idx)
-                            st.rerun()
-                        e1, e2 = st.columns(2)
-                        exp["role"] = e1.text_input("Pozisyon / Rol", value=exp.get("role", ""), key=f"exp_role_{idx}")
-                        exp["company"] = e2.text_input("Şirket / Kurum", value=exp.get("company", ""), key=f"exp_comp_{idx}")
-                        exp["dates"] = st.text_input("Tarih Aralığı", value=exp.get("dates", ""), placeholder="Örn: Haz 2025 - Eyl 2025", key=f"exp_date_{idx}")
-                        exp["bullets"] = st.text_area(
-                            "Başarılar & Görevler (Her satıra 1 madde yazın)",
-                            value=exp.get("bullets", ""),
-                            height=100,
-                            key=f"exp_bul_{idx}",
-                        )
-                if st.button("➕ Yeni Deneyim Ekle", use_container_width=True):
-                    tpl["experience"].append({"role": "", "company": "", "dates": "", "bullets": ""})
-                    st.rerun()
-
-            # --- ADIM 4: EĞİTİM ---
-            elif step == 4:
-                st.subheader("4. Adım: Eğitim Bilgileri")
-                for idx, ed in enumerate(tpl.get("education", [])):
-                    with st.container(border=True):
-                        h1, h2 = st.columns([4, 1])
-                        h1.markdown(f"**Eğitim {idx + 1}**")
-                        if len(tpl["education"]) > 1 and h2.button("🗑️ Sil", key=f"del_edu_{idx}"):
-                            tpl["education"].pop(idx)
-                            st.rerun()
-                        ed["school"] = st.text_input("Üniversite / Okul", value=ed.get("school", ""), key=f"edu_sch_{idx}")
-                        ed1, ed2 = st.columns(2)
-                        ed["degree"] = ed1.text_input("Bölüm / Derece", value=ed.get("degree", ""), key=f"edu_deg_{idx}")
-                        ed["dates"] = ed2.text_input("Tarih Aralığı", value=ed.get("dates", ""), placeholder="Örn: 2024 - 2028", key=f"edu_date_{idx}")
-                        ed["details"] = st.text_input("Ek Not / Ortalama (opsiyonel)", value=ed.get("details", ""), key=f"edu_det_{idx}")
-                if st.button("➕ Yeni Eğitim Ekle", use_container_width=True):
-                    tpl["education"].append({"degree": "", "school": "", "dates": "", "details": ""})
-                    st.rerun()
-
-            # --- ADIM 5: PROJELER, YETKİNLİKLER & SERTİFİKALAR ---
-            elif step == 5:
-                st.subheader("5. Adım: Projeler, Yetkinlikler & Sertifikalar")
-                for idx, proj in enumerate(tpl.get("projects", [])):
-                    with st.container(border=True):
-                        h1, h2 = st.columns([4, 1])
-                        h1.markdown(f"**Proje {idx + 1}**")
-                        if len(tpl["projects"]) > 1 and h2.button("🗑️ Sil", key=f"del_proj_{idx}"):
-                            tpl["projects"].pop(idx)
-                            st.rerun()
-                        p1, p2 = st.columns(2)
-                        proj["name"] = p1.text_input("Proje Adı", value=proj.get("name", ""), key=f"proj_name_{idx}")
-                        proj["tech"] = p2.text_input("Kullanılan Teknolojiler", value=proj.get("tech", ""), key=f"proj_tech_{idx}")
-                        proj["description"] = st.text_area("Kısa Açıklama", value=proj.get("description", ""), height=75, key=f"proj_desc_{idx}")
-                if st.button("➕ Yeni Proje Ekle", use_container_width=True):
-                    tpl["projects"].append({"name": "", "tech": "", "description": ""})
-                    st.rerun()
-
-                st.write("")
-                tpl["skills"] = st.text_area(
-                    "🛠️ Yetkinlikler (virgülle ayırarak yazın)",
-                    value=tpl.get("skills", ""),
-                    height=85,
-                    placeholder="Örn: Python, SQL, Veri Analizi, Streamlit, Git, İngilizce (B1)",
-                )
-                tpl["certificates"] = st.text_area(
-                    "📜 Sertifikalar & Eğitimler (her satıra 1 adet)",
-                    value=tpl.get("certificates", ""),
-                    height=85,
-                )
-
-            # Alt Geri / Devam Et Butonları
             st.write("")
-            st.divider()
-            nav_back, nav_next = st.columns(2)
-            if step > 1:
-                if nav_back.button("← Geri", use_container_width=True):
-                    st.session_state["builder_step"] -= 1
-                    st.rerun()
-            if step < 6:
-                if nav_next.button("Devam Et →", type="primary", use_container_width=True):
-                    st.session_state["builder_step"] += 1
-                    st.rerun()
+            if "last_cv_text" in st.session_state:
+                if st.button(
+                    "🤖 Analiz Edilen CV'mi Tüm Adımlara Otomatik Doldur",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    last_analysis = st.session_state.get("last_analysis", {})
+                    ai_res = last_analysis.get("ai_result")
+                    with st.spinner("CV bilgileriniz yapay zeka ile tüm adımlara ayrıştırılıyor..."):
+                        ext_res = extract_cv_to_template_json(
+                            cv_text=st.session_state["last_cv_text"],
+                            job_desc=st.session_state.get("last_job_desc", ""),
+                            seniority=st.session_state.get("last_seniority", "Genel"),
+                            ai_data=ai_res["data"] if (ai_res and ai_res.get("success")) else None,
+                        )
+                        if ext_res["success"]:
+                            st.session_state["cv_template"] = ext_res["template"]
+                            st.success("Tüm bilgiler şablona aktarıldı! Şimdi 'Devam Et' butonuna tıklayın.")
+                            st.rerun()
+                        else:
+                            st.error(ext_res["error"])
+            else:
+                st.info(
+                    "İpucu: Önce **ATS CV Analiz** modunda bir CV yüklerseniz, "
+                    "tüm bilgileri buraya tek tıkla otomatik aktarabilirsiniz."
+                )
 
-    # SAĞ PANEL (ve 6. adımda tam sayfa önizleme)
-    with prev_col:
-        if step == 6:
-            st.subheader("6. Adım: Son Önizleme & PDF İndirme")
-            d1, d2, d3 = st.columns([1.2, 1.3, 1.5])
-            new_style = d1.selectbox(
-                "Şablon Değiştir",
+        # --- ADIM 2: KİŞİSEL BİLGİLER & ÖZET ---
+        elif step == 2:
+            st.subheader("2. Adım: Kişisel Bilgiler & Profesyonel Özet")
+            tpl["full_name"] = st.text_input("Ad Soyad *", value=tpl.get("full_name", ""))
+            tpl["title"] = st.text_input(
+                "Hedef Unvan / Pozisyon",
+                value=tpl.get("title", ""),
+                placeholder="Örn: Yönetim Bilişim Sistemleri Öğrencisi / Veri Analisti",
+            )
+            c1, c2 = st.columns(2)
+            tpl["email"] = c1.text_input("E-posta *", value=tpl.get("email", ""))
+            tpl["phone"] = c2.text_input("Telefon *", value=tpl.get("phone", ""))
+            tpl["location"] = st.text_input(
+                "Şehir / Ülke",
+                value=tpl.get("location", ""),
+                placeholder="Örn: İstanbul, Türkiye",
+            )
+            l1, l2 = st.columns(2)
+            tpl["linkedin"] = l1.text_input(
+                "LinkedIn", value=tpl.get("linkedin", ""), placeholder="linkedin.com/in/..."
+            )
+            tpl["github"] = l2.text_input(
+                "GitHub", value=tpl.get("github", ""), placeholder="github.com/..."
+            )
+            tpl["summary"] = st.text_area(
+                "Profesyonel Özet (2-3 cümle)",
+                value=tpl.get("summary", ""),
+                height=120,
+                placeholder="Kendinizi, güçlü yönlerinizi ve kariyer hedefinizi kısaca özetleyin...",
+            )
+
+        # --- ADIM 3: DENEYİM ---
+        elif step == 3:
+            st.subheader("3. Adım: İş & Staj Deneyimleri")
+            for idx, exp in enumerate(tpl.get("experience", [])):
+                with st.container(border=True):
+                    h1, h2 = st.columns([4, 1])
+                    h1.markdown(f"**Deneyim {idx + 1}**")
+                    if len(tpl["experience"]) > 1 and h2.button("🗑️ Sil", key=f"del_exp_{idx}"):
+                        tpl["experience"].pop(idx)
+                        st.rerun()
+                    e1, e2 = st.columns(2)
+                    exp["role"] = e1.text_input("Pozisyon / Rol", value=exp.get("role", ""), key=f"exp_role_{idx}")
+                    exp["company"] = e2.text_input("Şirket / Kurum", value=exp.get("company", ""), key=f"exp_comp_{idx}")
+                    exp["dates"] = st.text_input(
+                        "Tarih Aralığı",
+                        value=exp.get("dates", ""),
+                        placeholder="Örn: Haz 2025 - Eyl 2025",
+                        key=f"exp_date_{idx}",
+                    )
+                    exp["bullets"] = st.text_area(
+                        "Başarılar & Görevler (Her satıra 1 madde yazın)",
+                        value=exp.get("bullets", ""),
+                        height=105,
+                        key=f"exp_bul_{idx}",
+                    )
+            if st.button("➕ Yeni Deneyim Ekle", use_container_width=True):
+                tpl["experience"].append({"role": "", "company": "", "dates": "", "bullets": ""})
+                st.rerun()
+
+        # --- ADIM 4: EĞİTİM ---
+        elif step == 4:
+            st.subheader("4. Adım: Eğitim Bilgileri")
+            for idx, ed in enumerate(tpl.get("education", [])):
+                with st.container(border=True):
+                    h1, h2 = st.columns([4, 1])
+                    h1.markdown(f"**Eğitim {idx + 1}**")
+                    if len(tpl["education"]) > 1 and h2.button("🗑️ Sil", key=f"del_edu_{idx}"):
+                        tpl["education"].pop(idx)
+                        st.rerun()
+                    ed["school"] = st.text_input("Üniversite / Okul", value=ed.get("school", ""), key=f"edu_sch_{idx}")
+                    ed1, ed2 = st.columns(2)
+                    ed["degree"] = ed1.text_input("Bölüm / Derece", value=ed.get("degree", ""), key=f"edu_deg_{idx}")
+                    ed["dates"] = ed2.text_input(
+                        "Tarih Aralığı",
+                        value=ed.get("dates", ""),
+                        placeholder="Örn: 2024 - 2028",
+                        key=f"edu_date_{idx}",
+                    )
+                    ed["details"] = st.text_input(
+                        "Ek Not / Ortalama (opsiyonel)", value=ed.get("details", ""), key=f"edu_det_{idx}"
+                    )
+            if st.button("➕ Yeni Eğitim Ekle", use_container_width=True):
+                tpl["education"].append({"degree": "", "school": "", "dates": "", "details": ""})
+                st.rerun()
+
+        # --- ADIM 5: PROJELER, YETKİNLİKLER & SERTİFİKALAR ---
+        elif step == 5:
+            st.subheader("5. Adım: Projeler, Yetkinlikler & Sertifikalar")
+            for idx, proj in enumerate(tpl.get("projects", [])):
+                with st.container(border=True):
+                    h1, h2 = st.columns([4, 1])
+                    h1.markdown(f"**Proje {idx + 1}**")
+                    if len(tpl["projects"]) > 1 and h2.button("🗑️ Sil", key=f"del_proj_{idx}"):
+                        tpl["projects"].pop(idx)
+                        st.rerun()
+                    p1, p2 = st.columns(2)
+                    proj["name"] = p1.text_input("Proje Adı", value=proj.get("name", ""), key=f"proj_name_{idx}")
+                    proj["tech"] = p2.text_input("Kullanılan Teknolojiler", value=proj.get("tech", ""), key=f"proj_tech_{idx}")
+                    proj["description"] = st.text_area(
+                        "Kısa Açıklama", value=proj.get("description", ""), height=80, key=f"proj_desc_{idx}"
+                    )
+            if st.button("➕ Yeni Proje Ekle", use_container_width=True):
+                tpl["projects"].append({"name": "", "tech": "", "description": ""})
+                st.rerun()
+
+            st.write("")
+            tpl["skills"] = st.text_area(
+                "🛠️ Yetkinlikler (virgülle ayırarak yazın)",
+                value=tpl.get("skills", ""),
+                height=90,
+                placeholder="Örn: Python, SQL, Veri Analizi, Streamlit, Git, İngilizce (B1)",
+            )
+            tpl["certificates"] = st.text_area(
+                "📜 Sertifikalar & Eğitimler (her satıra 1 adet)",
+                value=tpl.get("certificates", ""),
+                height=90,
+            )
+
+        # --- ADIM 6: ŞABLON SEÇİMİ & PDF İNDİRME ---
+        elif step == 6:
+            st.subheader("6. Adım: CV'niz Hazır — Şablon Seçip İndirin")
+            st.success("Tüm adımları tamamladınız! Aşağıdan dilediğiniz şablonu seçip PDF olarak indirebilirsiniz.")
+
+            new_style = st.selectbox(
+                "🎨 Şablon Tasarımı",
                 options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
                 index=["Modern Klasik", "Minimalist Teknik", "Yönetici"].index(style),
             )
             if new_style != style:
                 st.session_state["builder_style"] = new_style
                 style = new_style
-            if d2.button("← Düzenlemeye Dön", use_container_width=True):
+
+            st.write("")
+            d1, d2 = st.columns(2)
+            if d1.button("← Bilgileri Düzenlemeye Dön", use_container_width=True):
                 st.session_state["builder_step"] = 2
                 st.rerun()
             templated_pdf_bytes = generate_templated_cv_pdf(tpl, style)
-            d3.download_button(
+            d2.download_button(
                 label=f"📥 Profesyonel CV İndir ({style} PDF)",
                 data=templated_pdf_bytes,
                 file_name=f"ATS_CV_{style.replace(' ', '_')}.pdf",
@@ -588,13 +461,19 @@ if st.session_state["app_mode"] == "builder":
                 type="primary",
                 use_container_width=True,
             )
+
+        # Alt Geri / Devam Et Butonları (Adım 1-5)
+        if step < 6:
             st.write("")
-            _, mid_cv, _ = st.columns([0.12, 0.76, 0.12])
-            with mid_cv:
-                st.markdown(render_cv_preview_html(tpl, style), unsafe_allow_html=True)
-        else:
-            st.markdown(f"##### 👁️ Canlı A4 Önizleme — *{style}*")
-            st.markdown(render_cv_preview_html(tpl, style), unsafe_allow_html=True)
+            st.divider()
+            nav_back, nav_next = st.columns(2)
+            if step > 1:
+                if nav_back.button("← Geri", use_container_width=True):
+                    st.session_state["builder_step"] -= 1
+                    st.rerun()
+            if nav_next.button("Devam Et →", type="primary", use_container_width=True):
+                st.session_state["builder_step"] += 1
+                st.rerun()
 
 
 # ==============================================================================
