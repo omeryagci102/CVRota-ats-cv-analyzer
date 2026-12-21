@@ -684,3 +684,63 @@ Yanıtını SADECE aşağıdaki geçerli JSON şemasında döndür:
             "success": False,
             "error": f"Mülakat karnesi oluşturulamadı: {str(e)}",
         }
+import io
+from gtts import gTTS
+
+
+def text_to_speech_bytes(text: str, lang: str = "tr") -> bytes | None:
+    """Verilen metni gTTS ile Türkçe sese (MP3 byte) çevirir."""
+    if not text or not text.strip():
+        return None
+    try:
+        # Çok uzun markdown işaretlerini temizle
+        clean_text = re.sub(r"[#*_`>]", "", text).strip()
+        tts = gTTS(text=clean_text, lang=lang)
+        fp = io.BytesIO()
+        tts.write_to_fp(fp)
+        fp.seek(0)
+        return fp.read()
+    except Exception:
+        return None
+
+
+def transcribe_audio_with_gemini(
+    audio_bytes: bytes, mime_type: str = "audio/wav"
+) -> dict:
+    """
+    Streamlit st.audio_input'tan gelen ses kaydını Gemini API ile
+    doğrudan Türkçe metne çevirir.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
+        return {"success": False, "error": "GEMINI_API_KEY bulunamadı."}
+
+    try:
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=[
+                types.Part.from_bytes(
+                    data=audio_bytes,
+                    mime_type=mime_type,
+                ),
+                (
+                    "Bu ses kaydını kelimesi kelimesine Türkçe metne dök. "
+                    "Başka hiçbir açıklama, başlık veya yorum ekleme; sadece "
+                    "söylenen cümleyi döndür."
+                ),
+            ],
+        )
+        text = (response.text or "").strip()
+        if not text:
+            return {
+                "success": False,
+                "error": "Ses kaydından anlaşılır bir metin çıkarılamadı.",
+            }
+        return {"success": True, "text": text}
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"Ses yazıya çevrilirken hata oluştu: {str(e)}",
+        }
+

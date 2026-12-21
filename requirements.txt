@@ -6,3 +6,4 @@ python-docx
 plotly
 fpdf2
 Pillow
+gTTS

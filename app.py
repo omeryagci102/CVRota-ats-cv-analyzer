@@ -5,6 +5,8 @@ from ai_analyzer import (
     extract_cv_to_template_json,
     generate_mock_interview_report,
     run_mock_interview_turn,
+    text_to_speech_bytes,
+    transcribe_audio_with_gemini,
 )
 from parser import extract_text_from_cv
 from pdf_report import generate_pdf_report, generate_templated_cv_pdf
@@ -1085,10 +1087,19 @@ else:
 
             st.progress(len(evals) / max(1, total_q))
 
-            for h in st.session_state["mock_history"]:
+                        # Sohbet geçmişi (mülakatçı mesajlarının altında sesli dinleme butonu)
+            for idx, h in enumerate(st.session_state["mock_history"]):
                 if h["role"] == "interviewer":
                     with st.chat_message("assistant"):
                         st.markdown(h["content"])
+                        if st.toggle(
+                            "🔊 Soruyu Sesli Dinle",
+                            key=f"tts_toggle_{idx}",
+                            value=(idx == len(st.session_state["mock_history"]) - 1),
+                        ):
+                            audio_bytes = text_to_speech_bytes(h["content"])
+                            if audio_bytes:
+                                st.audio(audio_bytes, format="audio/mp3")
                 else:
                     with st.chat_message("user"):
                         st.markdown(h["content"])
@@ -1104,18 +1115,56 @@ else:
                     st.caption(f"💡 **İpucu:** {last_ev.get('better_tip', '')}")
 
             if st.session_state["mock_active"] and not st.session_state["mock_finished"]:
-                with st.form("mock_answer_form", clear_on_submit=True):
-                    cand_ans = st.text_area(
-                        "Cevabınızı yazın:",
-                        height=120,
-                        placeholder="Gerçek bir mülakattaymış gibi net, örnekli ve STAR formatında yanıtlayın...",
+                input_mode = st.radio(
+                    "Cevap Verme Yöntemi:",
+                    options=["✍️ Yazılı Cevap", "🎙️ Sesli Cevap (Mikrofon)"],
+                    horizontal=True,
+                    key="mock_input_mode",
+                )
+
+                cand_ans = ""
+                submitted = False
+
+                if input_mode == "✍️ Yazılı Cevap":
+                    with st.form("mock_answer_form", clear_on_submit=True):
+                        cand_ans = st.text_area(
+                            "Cevabınızı yazın:",
+                            height=120,
+                            placeholder="Gerçek bir mülakattaymış gibi net, örnekli ve STAR formatında yanıtlayın...",
+                        )
+                        submitted = st.form_submit_button(
+                            "📤 Cevabı Gönder", type="primary", use_container_width=True
+                        )
+                else:
+                    st.caption(
+                        "Mikrofon simgesine basıp cevabınızı konuşun, bitince "
+                        "**Sesli Cevabı Gönder** butonuna tıklayın."
                     )
-                    submitted = st.form_submit_button(
-                        "📤 Cevabı Gönder", type="primary", use_container_width=True
+                    audio_val = st.audio_input(
+                        "Cevabınızı kaydedin:", key=f"mock_audio_{st.session_state['mock_q_index']}"
                     )
+                    if st.button(
+                        "🎙️ Sesli Cevabı Metne Çevir & Gönder",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        if audio_val is None:
+                            st.warning("Lütfen önce mikrofonla bir ses kaydı alın.")
+                        else:
+                            with st.spinner("Sesiniz yazıya dökülüyor..."):
+                                tr_res = transcribe_audio_with_gemini(
+                                    audio_bytes=audio_val.getvalue(),
+                                    mime_type=audio_val.type or "audio/wav",
+                                )
+                            if tr_res["success"]:
+                                cand_ans = tr_res["text"]
+                                submitted = True
+                            else:
+                                st.error(tr_res["error"])
+
                 if submitted:
                     if not cand_ans.strip():
-                        st.warning("Lütfen göndermeden önce bir cevap yazın.")
+                        st.warning("Lütfen göndermeden önce bir cevap verin.")
                     else:
                         current_q_idx = st.session_state["mock_q_index"]
                         st.session_state["mock_history"].append(
@@ -1164,6 +1213,7 @@ else:
                             st.rerun()
                         else:
                             st.error(turn_res["error"])
+
 
         if st.session_state.get("mock_finished") and st.session_state.get("mock_report"):
             rep = st.session_state["mock_report"]
