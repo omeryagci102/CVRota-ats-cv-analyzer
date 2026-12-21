@@ -26,7 +26,11 @@ def generate_with_retry(
             raise e
 
 
-def analyze_cv_with_ai(cv_text: str, job_desc: str = "") -> dict:
+def analyze_cv_with_ai(
+    cv_text: str,
+    job_desc: str = "",
+    seniority: str = "Genel / Belirtilmedi",
+) -> dict:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
         return {
@@ -51,21 +55,56 @@ def analyze_cv_with_ai(cv_text: str, job_desc: str = "") -> dict:
         )
 
         prompt = f"""
-Sen uzman bir İK yöneticisi ve kurumsal ATS (Applicant Tracking System) danışmanısın.
-Aşağıdaki CV metnini ve varsa hedef iş ilanını incele.
+Sen 15+ yıl deneyimli kıdemli bir İK Yöneticisi (Talent Acquisition Lead) ve kurumsal ATS danışmanısın.
+Aşağıdaki CV metnini, varsa hedef iş ilanını ve adayın deneyim seviyesini incele.
+Değerlendirmeni tamamen dürüst, yapıcı, somut ve bir İK uzmanının gerçek eleme refleksleriyle yap.
+
+ADAYIN HEDEF DENEYİM SEVİYESİ: {seniority}
+
+Değerlendirme kuralları:
+1. İlk 6 Saniye Testi: Bir İK uzmanı CV'ye baktığı ilk 6 saniyede ne hisseder? Net ve açık yaz.
+2. Kırmızı Bayraklar: Varsa açıklanmamış boşluklar, görev tanımı gibi yazılmış pasif cümleler, abartılı/desteksiz iddialar, iletişim veya format sorunlarını belirt. Yoksa "Belirgin bir kırmızı bayrak tespit edilmedi." şeklinde tek maddelik olumlu not düş.
+3. Alt Kırılım Puanları: Adayın seviyesine ({seniority}) göre adil puanla. Stajyerden 5 yıllık liderlik bekleme.
+4. Mülakat Soruları: CV'deki dikkat çeken veya belirsiz noktalardan 3 adet gerçekçi mülakat sorusu çıkar ve neden sorulduğunu açıkla.
+5. Anahtar Kelime Köprüsü: Eksik kritik kelimeleri CV'de nereye ve nasıl ekleyeceğini somut örnek cümlelerle göster.
+
 Yanıtını SADECE geçerli bir JSON objesi olarak döndür. Başka hiçbir açıklama veya markdown ekleme.
 
 JSON şeması tam olarak şöyle olmalı:
 {{
   "ai_score": 0 ile 100 arasında tam sayı,
   "verdict": "Geçer" veya "Riskli" veya "Geçmez",
+  "first_impression_6sec": "Bir İK'cının ilk 6 saniyede aklından geçen dürüst ve net değerlendirme (2 cümle)",
   "summary": "2-3 cümlelik net ve yapıcı genel değerlendirme",
+  "category_scores": {{
+    "role_fit": 0 ile 100 arasında tam sayı,
+    "impact_metrics": 0 ile 100 arasında tam sayı,
+    "ats_readability": 0 ile 100 arasında tam sayı,
+    "clarity_structure": 0 ile 100 arasında tam sayı
+  }},
+  "red_flags": [
+    "Varsa tespit edilen risk veya kırmızı bayrak 1",
+    "Varsa tespit edilen risk veya kırmızı bayrak 2"
+  ],
   "missing_skills": ["Eksik kritik yetkinlik 1", "Eksik kritik yetkinlik 2", "Eksik kritik yetkinlik 3"],
+  "keyword_bridge": [
+    {{
+      "keyword": "Eksik anahtar kelime veya yetkinlik",
+      "where_to_add": "CV'de eklenecek bölüm (Örn: Projeler / Deneyim / Özet)",
+      "example_sentence": "CV'ye doğrudan eklenebilecek doğal örnek cümle"
+    }}
+  ],
   "bullet_improvements": [
     {{
       "original": "CV'deki zayıf veya genel bir cümle",
       "improved": "Aksiyon Fiili + Görev + Sayısal Sonuç formatında güçlendirilmiş hali",
       "reason": "Neden daha güçlü olduğu (1 kısa cümle)"
+    }}
+  ],
+  "interview_questions": [
+    {{
+      "question": "Mülakatta sorulması muhtemel gerçekçi soru",
+      "why_asked": "İK'cının bu soruyla neyi ölçmek istediği (1 kısa cümle)"
     }}
   ],
   "action_plan": [
