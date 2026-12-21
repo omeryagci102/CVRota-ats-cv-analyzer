@@ -11,6 +11,9 @@ from PIL import Image
 
 load_dotenv()
 
+MAX_FILE_SIZE_MB = 10
+MAX_PDF_PAGES = 5
+
 
 def _clean_extracted_text(text: str) -> str:
     """PDF/DOCX kaynaklı görünmez boşlukları ve fazla satır sonlarını temizler."""
@@ -27,7 +30,7 @@ def extract_text_from_image_bytes(
 ) -> str:
     """
     Gemini Vision API kullanarak bir görseldeki tüm metni (OCR) çıkarır.
-    503 yoğunluk hatalarında otomatik olarak yeniden dener.
+    503 (yoğunluk) ve 429 (rate limit) hatalarında artan bekleme ile yeniden dener.
     """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
@@ -49,8 +52,8 @@ def extract_text_from_image_bytes(
             )
             return _clean_extracted_text(response.text) if response.text else ""
         except errors.APIError as e:
-            if e.code == 503 and attempt < retries - 1:
-                time.sleep(2)
+            if e.code in (429, 503) and attempt < retries - 1:
+                time.sleep(2 * (attempt + 1))
                 continue
             return ""
         except Exception:
@@ -58,8 +61,23 @@ def extract_text_from_image_bytes(
     return ""
 
 
+def _extract_pdf_hyperlinks(pages) -> list:
+    """PDF sayfalarındaki tıklanabilir (ikon veya metin içine gömülü) linkleri toplar."""
+    found_links = set()
+    for page in pages:
+        try:
+            links = page.hyperlinks or []
+            for link in links:
+                uri = link.get("uri") or ""
+                if uri and ("linkedin.com" in uri.lower() or "github.com" in uri.lower() or "mailto:" in uri.lower()):
+                    found_links.add(uri.replace("mailto:", "").strip())
+        except Exception:
+            continue
+    return sorted(list(found_links))
+
+
 def extract_text_from_pdf(uploaded_file) -> dict:
-    """PDF'ten metin çıkarır; metin boşsa (taranmış/resim PDF) sayfaları OCR ile okur."""
+    """PDF'ten metin ve gömülü linkleri çıkarır; metin boşsa sayfaları OCR ile okur."""
     text_parts = []
     page_count = 0
     used_ocr = False
@@ -68,15 +86,22 @@ def extract_text_from_pdf(uploaded_file) -> dict:
         file_bytes = uploaded_file.read()
         with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
             page_count = len(pdf.pages)
-            for page in pdf.pages:
+            pages_to_read = pdf.pages[:MAX_PDF_PAGES]
+
+            for page in pages_to_read:
                 page_text = page.extract_text()
                 if page_text and page_text.strip():
                     text_parts.append(page_text.strip())
 
+            # Tıklanabilir / ikon içine gömülü linkleri (LinkedIn, GitHub, mail) çek
+            hidden_links = _extract_pdf_hyperlinks(pages_to_read)
+            if hidden_links:
+                text_parts.append("\n[Gömülü Bağlantılar]: " + " | ".join(hidden_links))
+
             # Eğer normal yolla metin okunamadıysa PDF resim/taranmış demektir -> OCR devreye girer
             if not "".join(text_parts).strip():
                 used_ocr = True
-                for page in pdf.pages:
+                for page in pages_to_read:
                     page_img = page.to_image(resolution=150).original
                     img_byte_arr = io.BytesIO()
                     page_img.save(img_byte_arr, format="PNG")
@@ -110,6 +135,18 @@ def extract_text_from_pdf(uploaded_file) -> dict:
         }
 
     except Exception as e:
+        err_msg = str(e).lower()
+        if "password" in err_msg or "encrypt" in err_msg:
+            return {
+                "success": False,
+                "error": (
+                    "Yüklediğiniz PDF şifre korumalı olduğu için okunamadı. "
+                    "Lütfen şifresiz bir kopya yükleyin."
+                ),
+                "text": "",
+                "page_count": 0,
+                "word_count": 0,
+            }
         return {
             "success": False,
             "error": f"PDF okunurken bir hata oluştu: {str(e)}",
@@ -126,7 +163,7 @@ def extract_text_from_docx(uploaded_file) -> dict:
         text_parts = []
         used_ocr = False
 
-        # 1. Üstbilgi ve Altbilgi (Header / Footer) - İletişim bilgileri sıkça buradadır
+        # 1. Üstbilgi ve Altbilgi (Header / Footer)
         for section in document.sections:
             for header_para in section.header.paragraphs:
                 if header_para.text.strip():
@@ -239,7 +276,21 @@ def extract_text_from_image(uploaded_file) -> dict:
 
 
 def extract_text_from_cv(uploaded_file) -> dict:
-    """Dosyanın uzantısına (.pdf, .docx, .png, .jpg, .jpeg) göre doğru okuyucuyu seçer."""
+    """Dosya boyutu kontrolü yapar ve uzantıya (.pdf, .docx, .png, .jpg, .jpeg) göre doğru okuyucuyu seçer."""
+    # Dosya boyutu kontrolü
+    file_size = getattr(uploaded_file, "size", 0)
+    if file_size and file_size > MAX_FILE_SIZE_MB * 1024 * 1024:
+        return {
+            "success": False,
+            "error": (
+                f"Dosya boyutu çok büyük (maksimum {MAX_FILE_SIZE_MB} MB). "
+                "Lütfen daha küçük bir dosya yükleyin."
+            ),
+            "text": "",
+            "page_count": 0,
+            "word_count": 0,
+        }
+
     file_name = uploaded_file.name.lower()
 
     if file_name.endswith(".pdf"):
@@ -259,4 +310,3 @@ def extract_text_from_cv(uploaded_file) -> dict:
             "page_count": 0,
             "word_count": 0,
         }
-
