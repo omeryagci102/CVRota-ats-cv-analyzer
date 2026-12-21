@@ -647,7 +647,7 @@ else:
                     " Vision OCR** ile metne dönüştürüldü."
                 )
 
-            # 1. MADDE: Önceki vs. Yeni CV Skor Karşılaştırması (Delta)
+            # Önceki vs. Yeni CV Skor Karşılaştırması (Delta)
             prev_scores = st.session_state.get("prev_analysis_scores")
             final_delta = None
             rule_delta = None
@@ -717,11 +717,10 @@ else:
                 st.session_state["builder_step"] = 1
                 st.rerun()
 
-                tab1, tab2 = st.tabs([
+            tab1, tab2 = st.tabs([
                 "✅ Kural Tabanlı Kontroller",
                 "🤖 Yapay Zeka Yorumu",
             ])
-
 
             with tab1:
                 st.markdown("#### İletişim Bilgileri")
@@ -749,7 +748,7 @@ else:
                 if s["missing"]:
                     st.write("**Eksik Olanlar:** " + ", ".join(s["missing"]))
 
-                # 2. MADDE: İş İlanı Renkli Anahtar Kelime Rozetleri
+                # İş İlanı Renkli Anahtar Kelime Rozetleri
                 if has_job_desc:
                     st.markdown("#### 🏷️ İş İlanı Anahtar Kelime Eşleşmesi")
                     k = rule_result["keywords"]
@@ -876,7 +875,6 @@ else:
                     st.markdown("#### Acil Aksiyon Planı")
                     for i, step in enumerate(data.get("action_plan", []), 1):
                         st.write(f"{i}. {step}")
-
 
     st.divider()
     st.subheader("💬 İK'cıya Sor (Ön Yazı / LinkedIn / Mülakat Koçu)")
