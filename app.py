@@ -231,43 +231,31 @@ with col_left:
         "🚀 CV'yi Analiz Et", type="primary", use_container_width=True
     )
 
-with col_right:
-    st.subheader("2. Analiz Sonuçları")
-
-    if not analyze_btn:
-        st.info(
-            "Sol taraftan PDF CV'nizi yükleyip **CV'yi Analiz Et** butonuna"
-            " tıklayın."
-        )
-    elif uploaded_file is None:
-        st.warning("Lütfen önce bir PDF dosyası yükleyin.")
+# Analiz butonuna basıldığında hesapla ve sonuçları st.session_state içinde sakla
+if analyze_btn:
+    if uploaded_file is None:
+        st.warning("Lütfen önce bir PDF, DOCX veya görsel dosyası yükleyin.")
     else:
-        with st.spinner("PDF okunuyor ve ATS kuralları çalıştırılıyor..."):
+        with st.spinner("CV okunuyor ve ATS kuralları çalıştırılıyor..."):
             parsed = extract_text_from_cv(uploaded_file)
-            if parsed.get("success") and parsed.get("used_ocr"):
-                st.info(
-                    "🔍 Görsel / taranmış içerik tespit edildi ve **Gemini"
-                    " Vision OCR** ile metne dönüştürüldü."
-                )
 
         if not parsed["success"]:
             st.error(parsed["error"])
+            st.session_state.pop("last_analysis", None)
+        elif parsed.get("word_count", 0) < 30:
+            st.warning(
+                "Yüklenen dosyadan çok az metin okundu (30 kelimeden az). "
+                "Lütfen okunaklı ve eksiksiz bir CV yüklediğinizden emin olun."
+            )
+            st.session_state.pop("last_analysis", None)
         else:
-            # Sohbet kutusu için son CV bilgilerini hafızaya al
-            st.session_state["last_cv_text"] = parsed["text"]
-            st.session_state["last_job_desc"] = job_desc
-            st.session_state["last_seniority"] = seniority
-            st.session_state["hr_chat"] = []
-
             rule_result = run_rule_checks(
                 cv_text=parsed["text"],
                 page_count=parsed["page_count"],
                 job_desc=job_desc,
             )
-
             rule_score = rule_result["score"]
 
-            # Yapay zeka analizi açıksa çalıştır
             ai_result = None
             if use_ai:
                 with st.spinner(
@@ -279,7 +267,6 @@ with col_right:
                         seniority=seniority,
                     )
 
-            # Genel Skor Hesabı
             if ai_result and ai_result["success"]:
                 ai_score = int(ai_result["data"].get("ai_score", rule_score))
                 final_score = int((rule_score * 0.4) + (ai_score * 0.6))
@@ -293,227 +280,267 @@ with col_right:
                 else:
                     verdict = "Geçmez"
 
-            # Skor Kartları
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Genel ATS Skoru", f"{final_score} / 100")
-            m2.metric("Kural Skoru", f"{rule_score} / 100")
-            m3.metric("Durum", verdict)
+            # Tüm analiz verisini ve sohbet bilgilerini hafızada sakla
+            st.session_state["last_analysis"] = {
+                "parsed": parsed,
+                "rule_result": rule_result,
+                "rule_score": rule_score,
+                "ai_result": ai_result,
+                "final_score": final_score,
+                "verdict": verdict,
+                "use_ai": use_ai,
+                "has_job_desc": bool(job_desc.strip()),
+            }
+            st.session_state["last_cv_text"] = parsed["text"]
+            st.session_state["last_job_desc"] = job_desc
+            st.session_state["last_seniority"] = seniority
+            st.session_state["hr_chat"] = []
 
-            if final_score >= 75:
-                st.success(
-                    "Tebrikler! CV'nizin ATS filtrelerinden geçme ihtimali"
-                    " **yüksek**."
-                )
-            elif final_score >= 50:
-                st.warning(
-                    "Dikkat! CV'niz **riskli** bölgede. Aşağıdaki eksikleri"
-                    " tamamlamak şansınızı ciddi artırır."
-                )
-            else:
-                st.error(
-                    "CV'niz mevcut haliyle ATS'de **elenme riski** taşıyor."
-                    " Acil düzenleme önerilerine göz atın."
-                )
+with col_right:
+    st.subheader("2. Analiz Sonuçları")
 
-            st.progress(final_score / 100)
+    if "last_analysis" not in st.session_state:
+        st.info(
+            "Sol taraftan CV'nizi yükleyip **CV'yi Analiz Et** butonuna"
+            " tıklayın."
+        )
+    else:
+        res = st.session_state["last_analysis"]
+        parsed = res["parsed"]
+        rule_result = res["rule_result"]
+        rule_score = res["rule_score"]
+        ai_result = res["ai_result"]
+        final_score = res["final_score"]
+        verdict = res["verdict"]
+        saved_use_ai = res["use_ai"]
+        has_job_desc = res["has_job_desc"]
 
-            # --- GÖRSEL ATS SKOR DAĞILIM GRAFİĞİ ---
-            st.markdown("#### 📊 Kriter Bazlı ATS Dağılımı")
-            effective_ai_score = (
-                int(ai_result["data"].get("ai_score", rule_score))
-                if (ai_result and ai_result["success"])
-                else rule_score
-            )
-            radar_fig = create_ats_radar_chart(
-                rule_result=rule_result,
-                ai_score=effective_ai_score,
-                has_job_desc=bool(job_desc.strip()),
-            )
-            st.plotly_chart(radar_fig, use_container_width=True)
-
-            # --- PDF RAPOR İNDİRME BUTONU ---
-            pdf_bytes = generate_pdf_report(
-                final_score=final_score,
-                rule_score=rule_score,
-                verdict=verdict,
-                rule_result=rule_result,
-                ai_result=ai_result,
-            )
-            st.download_button(
-                label="📥 Analiz Raporunu İndir (PDF)",
-                data=pdf_bytes,
-                file_name="ATS_Analiz_Raporu.pdf",
-                mime="application/pdf",
-                use_container_width=True,
+        if parsed.get("used_ocr"):
+            st.info(
+                "🔍 Görsel / taranmış içerik tespit edildi ve **Gemini"
+                " Vision OCR** ile metne dönüştürüldü."
             )
 
-            # Sekmeli Sonuç Görünümü
-            tab1, tab2, tab3 = st.tabs([
-                "✅ Kural Tabanlı Kontroller",
-                "🤖 Yapay Zeka Yorumu",
-                "📄 Okunan Metin",
-            ])
+        # Skor Kartları
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Genel ATS Skoru", f"{final_score} / 100")
+        m2.metric("Kural Skoru", f"{rule_score} / 100")
+        m3.metric("Durum", verdict)
 
-            with tab1:
-                st.markdown("#### İletişim Bilgileri")
-                c = rule_result["contact"]
-                st.write(f"{'✅' if c['email'] else '❌'} E-posta adresi")
-                st.write(f"{'✅' if c['phone'] else '❌'} Telefon numarası")
-                st.write(f"{'✅' if c['linkedin'] else '❌'} LinkedIn bağlantısı")
-                st.write(f"{'✅' if c['github'] else '❌'} GitHub bağlantısı")
+        if final_score >= 75:
+            st.success(
+                "Tebrikler! CV'nizin ATS filtrelerinden geçme ihtimali"
+                " **yüksek**."
+            )
+        elif final_score >= 50:
+            st.warning(
+                "Dikkat! CV'niz **riskli** bölgede. Aşağıdaki eksikleri"
+                " tamamlamak şansınızı ciddi artırır."
+            )
+        else:
+            st.error(
+                "CV'niz mevcut haliyle ATS'de **elenme riski** taşıyor."
+                " Acil düzenleme önerilerine göz atın."
+            )
 
-                st.markdown("#### Biçim ve Uzunluk")
-                f = rule_result["format"]
-                st.write(
-                    f"{'✅' if f['length_ok'] else '⚠️'} Kelime sayısı:"
-                    f" **{f['word_count']}** (İdeal: 150–950)"
-                )
-                st.write(
-                    f"{'✅' if f['pages_ok'] else '⚠️'} Sayfa sayısı:"
-                    f" **{f['page_count']}** (İdeal: 1–2)"
-                )
+        st.progress(final_score / 100)
 
-                st.markdown("#### Standart Bölüm Başlıkları")
-                s = rule_result["sections"]
-                if s["found"]:
-                    st.write("**Bulunanlar:** " + ", ".join(s["found"]))
-                if s["missing"]:
-                    st.write("**Eksik Olanlar:** " + ", ".join(s["missing"]))
+        # --- GÖRSEL ATS SKOR DAĞILIM GRAFİĞİ ---
+        st.markdown("#### 📊 Kriter Bazlı ATS Dağılımı")
+        effective_ai_score = (
+            int(ai_result["data"].get("ai_score", rule_score))
+            if (ai_result and ai_result["success"])
+            else rule_score
+        )
+        radar_fig = create_ats_radar_chart(
+            rule_result=rule_result,
+            ai_score=effective_ai_score,
+            has_job_desc=has_job_desc,
+        )
+        st.plotly_chart(radar_fig, use_container_width=True)
 
-                if job_desc.strip():
-                    st.markdown("#### İş İlanı Anahtar Kelime Eşleşmesi")
-                    k = rule_result["keywords"]
-                    st.write(f"**Eşleşme Oranı:** %{k['match_rate']}")
-                    if k["matched"]:
-                        st.write("**Eşleşenler:** " + ", ".join(k["matched"]))
-                    if k["missing"]:
-                        st.write(
-                            "**Eksik Görünebilenler:** "
-                            + ", ".join(k["missing"])
+        # --- PDF RAPOR İNDİRME BUTONU ---
+        pdf_bytes = generate_pdf_report(
+            final_score=final_score,
+            rule_score=rule_score,
+            verdict=verdict,
+            rule_result=rule_result,
+            ai_result=ai_result,
+        )
+        st.download_button(
+            label="📥 Analiz Raporunu İndir (PDF)",
+            data=pdf_bytes,
+            file_name="ATS_Analiz_Raporu.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+
+        # Sekmeli Sonuç Görünümü
+        tab1, tab2, tab3 = st.tabs([
+            "✅ Kural Tabanlı Kontroller",
+            "🤖 Yapay Zeka Yorumu",
+            "📄 Okunan Metin",
+        ])
+
+        with tab1:
+            st.markdown("#### İletişim Bilgileri")
+            c = rule_result["contact"]
+            st.write(f"{'✅' if c['email'] else '❌'} E-posta adresi")
+            st.write(f"{'✅' if c['phone'] else '❌'} Telefon numarası")
+            st.write(f"{'✅' if c['linkedin'] else '❌'} LinkedIn bağlantısı")
+            st.write(f"{'✅' if c['github'] else '❌'} GitHub bağlantısı")
+
+            st.markdown("#### Biçim ve Uzunluk")
+            f = rule_result["format"]
+            st.write(
+                f"{'✅' if f['length_ok'] else '⚠️'} Kelime sayısı:"
+                f" **{f['word_count']}** (İdeal: 150–950)"
+            )
+            st.write(
+                f"{'✅' if f['pages_ok'] else '⚠️'} Sayfa sayısı:"
+                f" **{f['page_count']}** (İdeal: 1–2)"
+            )
+
+            st.markdown("#### Standart Bölüm Başlıkları")
+            s = rule_result["sections"]
+            if s["found"]:
+                st.write("**Bulunanlar:** " + ", ".join(s["found"]))
+            if s["missing"]:
+                st.write("**Eksik Olanlar:** " + ", ".join(s["missing"]))
+
+            if has_job_desc:
+                st.markdown("#### İş İlanı Anahtar Kelime Eşleşmesi")
+                k = rule_result["keywords"]
+                st.write(f"**Eşleşme Oranı:** %{k['match_rate']}")
+                if k["matched"]:
+                    st.write("**Eşleşenler:** " + ", ".join(k["matched"]))
+                if k["missing"]:
+                    st.write(
+                        "**Eksik Görünebilenler:** " + ", ".join(k["missing"])
+                    )
+
+        with tab2:
+            if not saved_use_ai:
+                st.info("Yapay zeka analizi seçeneği kapalı.")
+            elif ai_result and not ai_result["success"]:
+                st.error(ai_result["error"])
+            elif ai_result and ai_result["success"]:
+                data = ai_result["data"]
+
+                # 1. İlk 6 Saniye İzlenimi
+                first_imp = data.get("first_impression_6sec")
+                if first_imp:
+                    st.info(
+                        f"**⏱️ İK'cının İlk 6 Saniye İzlenimi:**\n\n{first_imp}"
+                    )
+
+                # 2. Genel Değerlendirme
+                st.markdown("#### Genel Değerlendirme")
+                st.write(data.get("summary", ""))
+
+                # 3. Kategori Bazlı İK Puanlaması (Radar Grafiği)
+                cat_scores = data.get("category_scores", {})
+                if isinstance(cat_scores, dict) and cat_scores:
+                    st.markdown("#### 📊 Kategori Bazlı İK Puanlaması")
+                    labels = [
+                        "Rol / Teknik Uyum",
+                        "Ölçülebilir Etki",
+                        "ATS Okunabilirliği",
+                        "Akış ve Tutarlılık",
+                    ]
+                    values = [
+                        cat_scores.get("role_fit", 0),
+                        cat_scores.get("impact_metrics", 0),
+                        cat_scores.get("ats_readability", 0),
+                        cat_scores.get("clarity_structure", 0),
+                    ]
+                    hr_fig = go.Figure(
+                        data=go.Scatterpolar(
+                            r=values + [values[0]],
+                            theta=labels + [labels[0]],
+                            fill="toself",
+                            fillcolor="rgba(255, 75, 75, 0.25)",
+                            line=dict(color="#FF4B4B", width=3),
                         )
-
-            with tab2:
-                if not use_ai:
-                    st.info("Yapay zeka analizi seçeneği kapalı.")
-                elif ai_result and not ai_result["success"]:
-                    st.error(ai_result["error"])
-                elif ai_result and ai_result["success"]:
-                    data = ai_result["data"]
-
-                    # 1. İlk 6 Saniye İzlenimi
-                    first_imp = data.get("first_impression_6sec")
-                    if first_imp:
-                        st.info(
-                            f"**⏱️ İK'cının İlk 6 Saniye İzlenimi:**\n\n{first_imp}"
-                        )
-
-                    # 2. Genel Değerlendirme
-                    st.markdown("#### Genel Değerlendirme")
-                    st.write(data.get("summary", ""))
-
-                    # 3. Kategori Bazlı İK Puanlaması (Radar Grafiği)
-                    cat_scores = data.get("category_scores", {})
-                    if cat_scores:
-                        st.markdown("#### 📊 Kategori Bazlı İK Puanlaması")
-                        labels = [
-                            "Rol / Teknik Uyum",
-                            "Ölçülebilir Etki",
-                            "ATS Okunabilirliği",
-                            "Akış ve Tutarlılık",
-                        ]
-                        values = [
-                            cat_scores.get("role_fit", 0),
-                            cat_scores.get("impact_metrics", 0),
-                            cat_scores.get("ats_readability", 0),
-                            cat_scores.get("clarity_structure", 0),
-                        ]
-                        hr_fig = go.Figure(
-                            data=go.Scatterpolar(
-                                r=values + [values[0]],
-                                theta=labels + [labels[0]],
-                                fill="toself",
-                                fillcolor="rgba(255, 75, 75, 0.25)",
-                                line=dict(color="#FF4B4B", width=3),
-                            )
-                        )
-                        hr_fig.update_layout(
-                            polar=dict(
-                                bgcolor="rgba(0,0,0,0)",
-                                radialaxis=dict(
-                                    visible=True,
-                                    range=[0, 100],
-                                    gridcolor="rgba(148, 163, 184, 0.3)",
-                                ),
-                                angularaxis=dict(
-                                    gridcolor="rgba(148, 163, 184, 0.3)",
-                                ),
+                    )
+                    hr_fig.update_layout(
+                        polar=dict(
+                            bgcolor="rgba(0,0,0,0)",
+                            radialaxis=dict(
+                                visible=True,
+                                range=[0, 100],
+                                gridcolor="rgba(148, 163, 184, 0.3)",
                             ),
-                            showlegend=False,
-                            paper_bgcolor="rgba(0,0,0,0)",
-                            plot_bgcolor="rgba(0,0,0,0)",
-                            height=320,
-                            margin=dict(l=40, r=40, t=25, b=25),
-                        )
-                        st.plotly_chart(hr_fig, use_container_width=True)
+                            angularaxis=dict(
+                                gridcolor="rgba(148, 163, 184, 0.3)",
+                            ),
+                        ),
+                        showlegend=False,
+                        paper_bgcolor="rgba(0,0,0,0)",
+                        plot_bgcolor="rgba(0,0,0,0)",
+                        height=320,
+                        margin=dict(l=40, r=40, t=25, b=25),
+                    )
+                    st.plotly_chart(hr_fig, use_container_width=True)
 
-                    # 4. Kırmızı Bayraklar
-                    red_flags = data.get("red_flags", [])
-                    if red_flags:
-                        st.markdown("#### 🚩 Kırmızı Bayraklar & Dikkat Çeken Riskler")
-                        for flag in red_flags:
-                            st.warning(flag)
+                # 4. Kırmızı Bayraklar
+                red_flags = data.get("red_flags", [])
+                if isinstance(red_flags, list) and red_flags:
+                    st.markdown("#### 🚩 Kırmızı Bayraklar & Dikkat Çeken Riskler")
+                    for flag in red_flags:
+                        st.warning(str(flag))
 
-                    # 5. Eksik Kritik Yetkinlikler
-                    st.markdown("#### Eksik Kritik Yetkinlikler")
-                    for skill in data.get("missing_skills", []):
-                        st.write(f"- {skill}")
+                # 5. Eksik Kritik Yetkinlikler
+                st.markdown("#### Eksik Kritik Yetkinlikler")
+                for skill in data.get("missing_skills", []):
+                    st.write(f"- {skill}")
 
-                    # 6. Eksik Anahtar Kelime Köprüsü
-                    kw_bridge = data.get("keyword_bridge", [])
-                    if kw_bridge:
-                        st.markdown("#### 🔑 Eksik Anahtar Kelime Köprüsü")
-                        for item in kw_bridge:
-                            with st.container(border=True):
-                                st.markdown(
-                                    f"**Eksik Kelime:** `{item.get('keyword', '')}`"
-                                    f"  |  **Eklenecek Bölüm:**"
-                                    f" {item.get('where_to_add', '')}"
-                                )
-                                st.caption(
-                                    "💡 Örnek cümle:"
-                                    f" *{item.get('example_sentence', '')}*"
-                                )
+                # 6. Eksik Anahtar Kelime Köprüsü
+                kw_bridge = data.get("keyword_bridge", [])
+                if isinstance(kw_bridge, list) and kw_bridge:
+                    st.markdown("#### 🔑 Eksik Anahtar Kelime Köprüsü")
+                    for item in kw_bridge:
+                        with st.container(border=True):
+                            st.markdown(
+                                f"**Eksik Kelime:** `{item.get('keyword', '')}`"
+                                f"  |  **Eklenecek Bölüm:**"
+                                f" {item.get('where_to_add', '')}"
+                            )
+                            st.caption(
+                                "💡 Örnek cümle:"
+                                f" *{item.get('example_sentence', '')}*"
+                            )
 
-                    # 7. Güçlendirilebilecek Cümleler
-                    st.markdown("#### Güçlendirilebilecek Cümleler")
-                    for item in data.get("bullet_improvements", []):
+                # 7. Güçlendirilebilecek Cümleler
+                st.markdown("#### Güçlendirilebilecek Cümleler")
+                for item in data.get("bullet_improvements", []):
+                    with st.expander(
+                        f"Örnek: {item.get('original', '')[:65]}..."
+                    ):
+                        st.write(f"**Mevcut:** {item.get('original', '')}")
+                        st.write(f"**Önerilen:** {item.get('improved', '')}")
+                        st.caption(f"💡 {item.get('reason', '')}")
+
+                # 8. Mülakat Soruları Simülasyonu
+                questions = data.get("interview_questions", [])
+                if isinstance(questions, list) and questions:
+                    st.markdown("#### 🎤 Mülakatta Sorulması Muhtemel Sorular")
+                    for idx, q in enumerate(questions, start=1):
                         with st.expander(
-                            f"Örnek: {item.get('original', '')[:65]}..."
+                            f"{idx}. Soru: {q.get('question', '')}"
                         ):
-                            st.write(f"**Mevcut:** {item.get('original', '')}")
-                            st.write(f"**Önerilen:** {item.get('improved', '')}")
-                            st.caption(f"💡 {item.get('reason', '')}")
+                            st.markdown(
+                                f"**Neden soruluyor?** {q.get('why_asked', '')}"
+                            )
 
-                    # 8. Mülakat Soruları Simülasyonu
-                    questions = data.get("interview_questions", [])
-                    if questions:
-                        st.markdown("#### 🎤 Mülakatta Sorulması Muhtemel Sorular")
-                        for idx, q in enumerate(questions, start=1):
-                            with st.expander(
-                                f"{idx}. Soru: {q.get('question', '')}"
-                            ):
-                                st.markdown(
-                                    f"**Neden soruluyor?** {q.get('why_asked', '')}"
-                                )
+                # 9. Acil Aksiyon Planı
+                st.markdown("#### Acil Aksiyon Planı")
+                for i, step in enumerate(data.get("action_plan", []), 1):
+                    st.write(f"{i}. {step}")
 
-                    # 9. Acil Aksiyon Planı
-                    st.markdown("#### Acil Aksiyon Planı")
-                    for i, step in enumerate(data.get("action_plan", []), 1):
-                        st.write(f"{i}. {step}")
-
-            with tab3:
-                st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
-                st.text_area("Ham Metin", value=parsed["text"], height=300)
+        with tab3:
+            st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
+            st.text_area("Ham Metin", value=parsed["text"], height=300)
 
 # --- İNTERAKTİF İK ASİSTANI (SOHBET) ---
 st.divider()
@@ -568,17 +595,17 @@ else:
 
         with st.chat_message("assistant"):
             with st.spinner("İK danışmanınız yanıt hazırlıyor..."):
-                res = ask_hr_assistant(
+                chat_res = ask_hr_assistant(
                     cv_text=st.session_state["last_cv_text"],
                     job_desc=st.session_state.get("last_job_desc", ""),
                     seniority=st.session_state.get("last_seniority", "Genel"),
                     user_question=active_prompt,
                     chat_history=st.session_state["hr_chat"][:-1],
                 )
-                if res["success"]:
-                    st.markdown(res["answer"])
+                if chat_res["success"]:
+                    st.markdown(chat_res["answer"])
                     st.session_state["hr_chat"].append(
-                        {"role": "assistant", "content": res["answer"]}
+                        {"role": "assistant", "content": chat_res["answer"]}
                     )
                 else:
-                    st.error(res["error"])
+                    st.error(chat_res["error"])
