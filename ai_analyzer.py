@@ -282,3 +282,79 @@ ADAYIN YENİ SORUSU:
             "success": False,
             "error": f"Yanıt oluşturulurken hata oluştu: {str(e)}",
         }
+def generate_ats_optimized_cv(
+    cv_text: str,
+    job_desc: str,
+    seniority: str,
+    ai_data: dict,
+) -> dict:
+    """
+    Mevcut CV metnini ve analiz sonuçlarını kullanarak,
+    tek sütunlu, temiz ve ATS uyumlu yeni bir CV taslağı üretir.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
+        return {"success": False, "error": "GEMINI_API_KEY bulunamadı."}
+
+    try:
+        client = genai.Client(api_key=api_key)
+
+        missing_skills = ", ".join(ai_data.get("missing_skills", []))
+        bullet_notes = json.dumps(
+            ai_data.get("bullet_improvements", []), ensure_ascii=False
+        )
+        kw_notes = json.dumps(
+            ai_data.get("keyword_bridge", []), ensure_ascii=False
+        )
+
+        job_context = (
+            f"\nHEDEF İŞ İLANI:\n{job_desc}"
+            if job_desc and job_desc.strip()
+            else "\n(Hedef iş ilanı verilmedi; genel rol standartlarına göre optimize et.)"
+        )
+
+        prompt = f"""
+Sen kıdemli bir İK yöneticisi ve profesyonel CV yazarısın.
+Aşağıdaki adayın mevcut CV'sini, ATS analiz notlarını ve varsa hedef iş ilanını kullanarak
+baştan sona **ATS uyumlu, temiz, tek sütunlu ve profesyonel** bir CV metni oluştur.
+
+KURALLAR:
+1. Adayın gerçek bilgilerini (isim, iletişim, okul, şirket, proje adları, tarihler) ASLA uydurma veya değiştirme. Sadece eksik/zayıf anlatımı güçlendir.
+2. Markdown başlıkları (#, ##), madde işaretleri (-) ve net bölüm başlıkları kullan:
+   # AD SOYAD
+   E-posta | Telefon | LinkedIn | GitHub | Şehir
+   ## ÖZET
+   ## EĞİTİM
+   ## DENEYİM
+   ## PROJELER
+   ## YETKİNLİKLER
+   ## SERTİFİKALAR (Varsa)
+3. Zayıf cümleleri aksiyon fiili + görev + ölçülebilir sonuç (varsa) formatında yaz.
+4. Sadece CV'de gerçekten karşılığı olabilecek doğal anahtar kelimeleri entegre et; yalan bilgi ekleme.
+5. Açıklama, giriş veya kapanış cümlesi yazma. Sadece doğrudan kopyalanıp PDF'e basılacak CV metnini döndür.
+
+HEDEF DENEYİM SEVİYESİ: {seniority}
+{job_context}
+
+ANALİZDE TESPİT EDİLEN EKSİK YETKİNLİKLER: {missing_skills}
+GÜÇLENDİRİLEBİLECEK CÜMLE NOTLARI: {bullet_notes}
+ANAHTAR KELİME ÖNERİLERİ: {kw_notes}
+
+MEVCUT CV METNİ:
+{cv_text}
+"""
+
+        config = types.GenerateContentConfig(temperature=0.35)
+        cv_draft = generate_with_retry(
+            client=client,
+            contents=prompt,
+            config=config,
+            model="gemini-3.5-flash-lite",
+        )
+        return {"success": True, "cv_text": cv_draft.strip()}
+
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"CV taslağı oluşturulurken hata oluştu: {str(e)}",
+        }

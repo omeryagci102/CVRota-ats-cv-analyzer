@@ -331,3 +331,69 @@ def generate_pdf_report(
                 pdf.multi_cell(pdf.epw, 6, clean_text(f"{i}. {step}"))
 
     return bytes(pdf.output())
+def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
+    """
+    Canlı editörden gelen ATS uyumlu CV metnini sade, tek sütunlu
+    ve profesyonel bir başvuru CV'si (PDF) olarak üretir.
+    """
+    pdf = FPDF()
+    pdf.set_left_margin(15)
+    pdf.set_right_margin(15)
+    pdf.set_top_margin(14)
+    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf.add_page()
+
+    lines = (cv_markdown_text or "").splitlines()
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
+            pdf.ln(2.5)
+            continue
+
+        # Ana başlık (# AD SOYAD)
+        if line.startswith("# "):
+            title = line[2:].strip()
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_font("Helvetica", "B", 18)
+            pdf.set_x(15)
+            pdf.multi_cell(pdf.epw, 8, clean_text(title), align="C")
+            pdf.ln(1)
+
+        # Bölüm başlığı (## DENEYİM vb.)
+        elif line.startswith("## "):
+            heading = line[3:].strip().upper()
+            pdf.ln(2)
+            pdf.set_text_color(30, 58, 138)
+            pdf.set_font("Helvetica", "B", 11.5)
+            pdf.set_x(15)
+            pdf.cell(pdf.epw, 6, clean_text(heading), ln=True)
+            # İnce ayırıcı çizgi
+            y = pdf.get_y()
+            pdf.set_draw_color(148, 163, 184)
+            pdf.line(15, y, 195, y)
+            pdf.ln(2)
+
+        # Alt başlık (### Pozisyon / Şirket)
+        elif line.startswith("### "):
+            sub = line[4:].strip()
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_font("Helvetica", "B", 10.5)
+            pdf.set_x(15)
+            pdf.multi_cell(pdf.epw, 5.5, clean_text(sub))
+
+        # Madde işareti (- veya *)
+        elif line.startswith("- ") or line.startswith("* "):
+            bullet_text = line[2:].strip()
+            pdf.set_text_color(30, 41, 59)
+            pdf.set_font("Helvetica", "", 9.8)
+            pdf.set_x(18)
+            pdf.multi_cell(pdf.epw - 3, 5.2, clean_text(f"- {bullet_text}"))
+
+        # Normal satır (İletişim satırı, özet vb.)
+        else:
+            pdf.set_text_color(30, 41, 59)
+            pdf.set_font("Helvetica", "", 10)
+            pdf.set_x(15)
+            pdf.multi_cell(pdf.epw, 5.5, clean_text(line))
+
+    return bytes(pdf.output())

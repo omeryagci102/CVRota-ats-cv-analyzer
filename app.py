@@ -1,6 +1,6 @@
-from ai_analyzer import analyze_cv_with_ai, ask_hr_assistant
+from ai_analyzer import analyze_cv_with_ai, ask_hr_assistant, generate_ats_optimized_cv
+from pdf_report import generate_pdf_report, generate_clean_cv_pdf
 from parser import extract_text_from_cv
-from pdf_report import generate_pdf_report
 import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
@@ -379,11 +379,13 @@ with col_right:
         )
 
         # Sekmeli Sonuç Görünümü
-        tab1, tab2, tab3 = st.tabs([
-            "✅ Kural Tabanlı Kontroller",
-            "🤖 Yapay Zeka Yorumu",
-            "📄 Okunan Metin",
-        ])
+        tab1, tab2, tab3, tab4 = st.tabs([
+    "✅ Kural Tabanlı Kontroller",
+    "🤖 Yapay Zeka Yorumu",
+    "✨ CV Düzenle & İndir",
+    "📄 Okunan Metin",
+])
+
 
         with tab1:
             st.markdown("#### İletişim Bilgileri")
@@ -540,10 +542,73 @@ with col_right:
                 st.markdown("#### Acil Aksiyon Planı")
                 for i, step in enumerate(data.get("action_plan", []), 1):
                     st.write(f"{i}. {step}")
+                         with tab3:
+         st.markdown("#### ✨ Canlı ATS CV Düzenleyici")
+         st.caption(
+             "Yapay zeka ile eksikleri giderilmiş tek sütunlu bir CV taslağı "
+             "oluşturun, aşağıda dilediğiniz gibi düzenleyin ve doğrudan PDF "
+             "olarak indirin."
+         )
 
-        with tab3:
-            st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
-            st.text_area("Ham Metin", value=parsed["text"], height=300)
+         # Taslak oluşturma butonu
+         if st.button(
+             "🪄 CV'mi ATS Uyumlu Yeniden Yaz",
+             type="primary",
+             use_container_width=True,
+         ):
+             if not (ai_result and ai_result.get("success")):
+                 st.warning(
+                     "Önce sol taraftan Yapay Zeka analizi açık şekilde CV'nizi analiz edin."
+                 )
+             else:
+                 with st.spinner("ATS uyumlu yeni CV taslağınız hazırlanıyor..."):
+                     draft_res = generate_ats_optimized_cv(
+                         cv_text=parsed["text"],
+                         job_desc=st.session_state.get("last_job_desc", ""),
+                         seniority=st.session_state.get("last_seniority", "Genel"),
+                         ai_data=ai_result["data"],
+                     )
+                     if draft_res["success"]:
+                         st.session_state["editable_cv"] = draft_res["cv_text"]
+                         st.success("Taslak hazır! Aşağıdan düzenleyip indirebilirsiniz.")
+                     else:
+                         st.error(draft_res["error"])
+
+         # Editörde gösterilecek varsayılan metin (henüz AI taslağı yoksa ham metin)
+         default_cv = st.session_state.get("editable_cv", parsed["text"])
+         edited_cv = st.text_area(
+             "Düzenlenebilir CV İçeriği (# Başlık, ## Bölüm, - Madde formatını koruyabilirsiniz)",
+             value=default_cv,
+             height=420,
+             key="cv_editor_area",
+         )
+         st.session_state["editable_cv"] = edited_cv
+
+         # İndirme butonları (PDF ve TXT)
+         dl1, dl2 = st.columns(2)
+         clean_pdf_bytes = generate_clean_cv_pdf(edited_cv)
+         dl1.download_button(
+             label="📥 Yeni CV'yi İndir (PDF)",
+             data=clean_pdf_bytes,
+             file_name="ATS_Uyumlu_CV.pdf",
+             mime="application/pdf",
+             use_container_width=True,
+         )
+         dl2.download_button(
+             label="📝 Metin Olarak İndir (.txt)",
+             data=edited_cv.encode("utf-8"),
+             file_name="ATS_Uyumlu_CV.txt",
+             mime="text/plain",
+             use_container_width=True,
+         )
+
+     with tab4:
+         st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
+         st.text_area("Ham Metin", value=parsed["text"], height=300)
+
+
+
+        
 
 # --- İNTERAKTİF İK ASİSTANI (SOHBET) ---
 st.divider()
