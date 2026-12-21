@@ -139,3 +139,64 @@ CV METNİ:
             "success": False,
             "error": f"Yapay zeka analizi sırasında hata oluştu: {str(e)}",
         }
+def ask_hr_assistant(
+    cv_text: str,
+    job_desc: str,
+    seniority: str,
+    user_question: str,
+    chat_history: list,
+) -> dict:
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
+        return {
+            "success": False,
+            "error": "GEMINI_API_KEY bulunamadı.",
+        }
+
+    try:
+        client = genai.Client(api_key=api_key)
+
+        history_text = ""
+        for msg in chat_history[-6:]:
+            role = "Aday" if msg["role"] == "user" else "İK Uzmanı"
+            history_text += f"{role}: {msg['content']}\n"
+
+        job_context = (
+            f"\nHEDEF İŞ İLANI:\n{job_desc}"
+            if job_desc.strip()
+            else "\n(Hedef iş ilanı verilmedi.)"
+        )
+
+        prompt = f"""
+Sen 15+ yıl deneyimli kıdemli bir İK Yöneticisi ve Kariyer Danışmanısın.
+Aşağıda bir adayın CV'si, hedef deneyim seviyesi ve varsa iş ilanı bulunuyor.
+Adayın sorusuna doğrudan, net, profesyonel ve kopyalayıp kullanabileceği şekilde yanıt ver.
+(Eğer ön yazı / cover letter veya LinkedIn metni istenirse doğrudan kullanıma hazır, samimi ama kurumsal bir metin üret.)
+
+ADAYIN DENEYİM SEVİYESİ: {seniority}
+{job_context}
+
+CV METNİ:
+{cv_text}
+
+ÖNCEKİ SOHBET:
+{history_text}
+
+ADAYIN YENİ SORUSU:
+{user_question}
+"""
+
+        config = types.GenerateContentConfig(temperature=0.5)
+        answer = generate_with_retry(
+            client=client,
+            contents=prompt,
+            config=config,
+            model="gemini-3.5-flash-lite",
+        )
+        return {"success": True, "answer": answer}
+
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"Yanıt oluşturulurken hata oluştu: {str(e)}",
+        }

@@ -1,4 +1,4 @@
-from ai_analyzer import analyze_cv_with_ai
+from ai_analyzer import analyze_cv_with_ai, ask_hr_assistant
 from parser import extract_text_from_cv
 from pdf_report import generate_pdf_report
 import plotly.graph_objects as go
@@ -8,7 +8,6 @@ import streamlit as st
 
 def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool):
     """4 temel ATS kriterini 0-100 arasında hesaplayıp Plotly Radar grafiği döndürür."""
-    # 1. İletişim & Format puanı (0-100'e ölçekli)
     c = rule_result["contact"]
     f = rule_result["format"]
     contact_points = (
@@ -20,7 +19,6 @@ def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool)
         + (10 if f["pages_ok"] else 0)
     )
 
-    # 2. Bölüm Tamamlığı puanı (0-100'e ölçekli)
     total_sections = len(rule_result["sections"]["found"]) + len(
         rule_result["sections"]["missing"]
     )
@@ -28,13 +26,11 @@ def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool)
         (len(rule_result["sections"]["found"]) / max(1, total_sections)) * 100
     )
 
-    # 3. Anahtar Kelime Uyumu (İş ilanı girildiyse gerçek oran, girilmediyse bölüm + format ortalaması)
     if has_job_desc:
         keyword_points = rule_result["keywords"]["match_rate"]
     else:
         keyword_points = int((contact_points + section_points) / 2)
 
-    # 4. AI Etki / Cümle Gücü (Yapay zeka çalıştıysa AI skoru, kapalıysa kural skoru)
     ai_points = ai_score
 
     categories = [
@@ -45,7 +41,6 @@ def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool)
     ]
     values = [contact_points, section_points, keyword_points, ai_points]
 
-    # Radar grafiğinin kapanması için ilk elemanı sona da ekliyoruz
     categories_closed = categories + [categories[0]]
     values_closed = values + [values[0]]
 
@@ -258,6 +253,12 @@ with col_right:
         if not parsed["success"]:
             st.error(parsed["error"])
         else:
+            # Sohbet kutusu için son CV bilgilerini hafızaya al
+            st.session_state["last_cv_text"] = parsed["text"]
+            st.session_state["last_job_desc"] = job_desc
+            st.session_state["last_seniority"] = seniority
+            st.session_state["hr_chat"] = []
+
             rule_result = run_rule_checks(
                 cv_text=parsed["text"],
                 page_count=parsed["page_count"],
@@ -513,3 +514,71 @@ with col_right:
             with tab3:
                 st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
                 st.text_area("Ham Metin", value=parsed["text"], height=300)
+
+# --- İNTERAKTİF İK ASİSTANI (SOHBET) ---
+st.divider()
+st.subheader("💬 İK'cıya Sor (Ön Yazı / LinkedIn / Mülakat Koçu)")
+
+if "last_cv_text" not in st.session_state:
+    st.info(
+        "Önce yukarıdan CV'nizi yükleyip **CV'yi Analiz Et** butonuna basın; "
+        "ardından burada yapay zeka İK danışmanınızla sohbet edebilirsiniz."
+    )
+else:
+    if "hr_chat" not in st.session_state:
+        st.session_state["hr_chat"] = []
+
+    st.caption(
+        "Hızlı başlangıç için birine tıklayabilir veya aşağıya kendi sorunuzu yazabilirsiniz:"
+    )
+    qc1, qc2, qc3 = st.columns(3)
+    quick_prompt = None
+    if qc1.button("✉️ Ön Yazı (Cover Letter) Yaz", use_container_width=True):
+        quick_prompt = (
+            "Bu CV ve varsa hedef iş ilanına uygun, doğrudan gönderebileceğim"
+            " kısa ve etkileyici bir ön yazı (cover letter) yaz."
+        )
+    if qc2.button("💼 LinkedIn 'Hakkımda' Oluştur", use_container_width=True):
+        quick_prompt = (
+            "Bu CV'ye göre LinkedIn profilim için profesyonel, samimi ve"
+            " anahtar kelime açısından güçlü bir 'Hakkımda' (About) yazısı"
+            " hazırla."
+        )
+    if qc3.button("🎯 Mülakata Hazırlık İpuçları", use_container_width=True):
+        quick_prompt = (
+            "Bu CV ile mülakata girersem kendimi 1 dakikada nasıl"
+            " tanıtmalıyım? Bana hazır bir 'Bize kendinden bahset' cevabı yaz."
+        )
+
+    for msg in st.session_state["hr_chat"]:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+    user_input = st.chat_input(
+        "Örn: X projemi daha teknik bir dille nasıl anlatırım?"
+    )
+    active_prompt = quick_prompt or user_input
+
+    if active_prompt:
+        st.session_state["hr_chat"].append(
+            {"role": "user", "content": active_prompt}
+        )
+        with st.chat_message("user"):
+            st.markdown(active_prompt)
+
+        with st.chat_message("assistant"):
+            with st.spinner("İK danışmanınız yanıt hazırlıyor..."):
+                res = ask_hr_assistant(
+                    cv_text=st.session_state["last_cv_text"],
+                    job_desc=st.session_state.get("last_job_desc", ""),
+                    seniority=st.session_state.get("last_seniority", "Genel"),
+                    user_question=active_prompt,
+                    chat_history=st.session_state["hr_chat"][:-1],
+                )
+                if res["success"]:
+                    st.markdown(res["answer"])
+                    st.session_state["hr_chat"].append(
+                        {"role": "assistant", "content": res["answer"]}
+                    )
+                else:
+                    st.error(res["error"])
