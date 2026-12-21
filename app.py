@@ -114,10 +114,11 @@ st.set_page_config(
 st.markdown(
     """
 <style>
-    .block-container {
-        padding-top: 1.2rem;
+        .block-container {
+        padding-top: 4.2rem;
         padding-bottom: 2.5rem;
     }
+
     .hero-banner {
         background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #2563EB 100%);
         padding: 2rem 2.3rem;
