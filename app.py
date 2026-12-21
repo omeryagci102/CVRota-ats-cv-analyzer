@@ -603,11 +603,12 @@ else:
     with col_right:
         st.subheader("2. Analiz Sonuçları")
 
-        if "last_analysis" not in st.session_state:
-            st.info(
-                "Sol taraftan CV'nizi yükleyip **CV'yi Analiz Et** butonuna"
-                " tıklayın."
-            )
+                        # Önceki analiz varsa skorlarını karşılaştırma için sakla
+        if "last_analysis" in st.session_state:
+                    st.session_state["prev_analysis_scores"] = {
+                        "final_score": st.session_state["last_analysis"]["final_score"],
+                        "rule_score": st.session_state["last_analysis"]["rule_score"],
+                    }
         else:
             res = st.session_state["last_analysis"]
             parsed = res["parsed"]
@@ -625,10 +626,20 @@ else:
                     " Vision OCR** ile metne dönüştürüldü."
                 )
 
+            prev_scores = st.session_state.get("prev_analysis_scores")
+            final_delta = None
+            rule_delta = None
+            if prev_scores:
+                diff_final = final_score - prev_scores["final_score"]
+                diff_rule = rule_score - prev_scores["rule_score"]
+                final_delta = f"{diff_final:+d} puan (Önceki: {prev_scores['final_score']})"
+                rule_delta = f"{diff_rule:+d} puan (Önceki: {prev_scores['rule_score']})"
+
             m1, m2, m3 = st.columns(3)
-            m1.metric("Genel ATS Skoru", f"{final_score} / 100")
-            m2.metric("Kural Skoru", f"{rule_score} / 100")
+            m1.metric("Genel ATS Skoru", f"{final_score} / 100", delta=final_delta)
+            m2.metric("Kural Skoru", f"{rule_score} / 100", delta=rule_delta)
             m3.metric("Durum", verdict)
+
 
             if final_score >= 75:
                 st.success(
