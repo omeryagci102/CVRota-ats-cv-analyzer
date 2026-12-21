@@ -129,20 +129,21 @@ st.markdown(
         max-width: 720px;
         line-height: 1.5;
     }
-    .hero-pills {
+        .hero-pills {
         display: flex;
         flex-wrap: wrap;
-        gap: 14px;
+        gap: 10px;
     }
     .hero-pill {
         background: rgba(15, 23, 42, 0.4);
         border: 1px solid rgba(255, 255, 255, 0.18);
-        padding: 12px 20px;
-        border-radius: 10px;
-        font-size: 1rem;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 0.88rem;
         font-weight: 500;
         color: #F8FAFC;
     }
+
 
     /* Skor / Metrik kutuları - Açık ve Koyu temaya OTOMATİK uyumlu */
     div[data-testid="stMetric"] {
