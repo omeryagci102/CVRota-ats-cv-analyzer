@@ -358,3 +358,131 @@ MEVCUT CV METNİ:
             "success": False,
             "error": f"CV taslağı oluşturulurken hata oluştu: {str(e)}",
         }
+def extract_cv_to_template_json(
+    cv_text: str,
+    job_desc: str = "",
+    seniority: str = "Genel / Belirtilmedi",
+    ai_data: dict = None,
+) -> dict:
+    """
+    CV metnini ve analiz notlarını okuyarak, şablonlu canlı CV editörüne
+    doğrudan doldurulabilecek yapısal bir JSON objesi döndürür.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
+        return {"success": False, "error": "GEMINI_API_KEY bulunamadı."}
+
+    try:
+        client = genai.Client(api_key=api_key)
+
+        ai_notes = ""
+        if ai_data and isinstance(ai_data, dict):
+            missing = ", ".join(ai_data.get("missing_skills", []))
+            improvements = json.dumps(
+                ai_data.get("bullet_improvements", []), ensure_ascii=False
+            )
+            ai_notes = (
+                f"\nANALİZDE TESPİT EDİLEN EKSİK YETKİNLİKLER: {missing}"
+                f"\nGÜÇLENDİRME ÖNERİLERİ: {improvements}"
+            )
+
+        job_context = (
+            f"\nHEDEF İŞ İLANI:\n{job_desc}"
+            if job_desc and job_desc.strip()
+            else ""
+        )
+
+        prompt = f"""
+Sen kıdemli bir İK yöneticisi ve profesyonel CV editörüsün.
+Aşağıdaki CV metnini oku, gerçek bilgileri (isim, iletişim, tarih, şirket, okul) ASLA uydurmadan
+zayıf cümleleri aksiyon odaklı güçlendirerek tam olarak aşağıdaki JSON şemasına dönüştür.
+Bilgi yoksa o alanı boş string "" veya boş liste [] bırak.
+Yanıtını SADECE geçerli JSON olarak döndür.
+
+JSON ŞEMASI:
+{{
+  "full_name": "Ad Soyad",
+  "title": "Hedef Unvan / Pozisyon (ör: Yönetim Bilişim Sistemleri Öğrencisi / Veri Analisti)",
+  "email": "e-posta",
+  "phone": "telefon",
+  "location": "Şehir, Ülke",
+  "linkedin": "linkedin.com/in/...",
+  "github": "github.com/...",
+  "summary": "2-3 cümlelik güçlü, ATS uyumlu profesyonel özet",
+  "skills": "Python, SQL, Excel, Veri Analizi, ...",
+  "experience": [
+    {{
+      "role": "Pozisyon / Rol",
+      "company": "Şirket / Kurum",
+      "dates": "Tarih Aralığı",
+      "bullets": "Her satıra bir madde olacak şekilde güçlendirilmiş açıklamalar"
+    }}
+  ],
+  "education": [
+    {{
+      "degree": "Bölüm / Derece",
+      "school": "Üniversite / Okul",
+      "dates": "Tarih Aralığı",
+      "details": "Varsa ortalama veya kısa not"
+    }}
+  ],
+  "projects": [
+    {{
+      "name": "Proje Adı",
+      "tech": "Kullanılan Teknolojiler",
+      "description": "Kısa ve etki odaklı proje açıklaması"
+    }}
+  ],
+  "certificates": "Her satıra bir sertifika veya eğitim"
+}}
+
+HEDEF SEVİYE: {seniority}
+{job_context}
+{ai_notes}
+
+CV METNİ:
+{cv_text}
+"""
+
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            temperature=0.3,
+        )
+
+        raw_text = generate_with_retry(
+            client=client,
+            contents=prompt,
+            config=config,
+            model="gemini-3.5-flash-lite",
+        )
+        data = _safe_parse_json(raw_text)
+
+        # Eksik alanlara karşı güvenli varsayılanlar
+        template = {
+            "full_name": str(data.get("full_name") or ""),
+            "title": str(data.get("title") or ""),
+            "email": str(data.get("email") or ""),
+            "phone": str(data.get("phone") or ""),
+            "location": str(data.get("location") or ""),
+            "linkedin": str(data.get("linkedin") or ""),
+            "github": str(data.get("github") or ""),
+            "summary": str(data.get("summary") or ""),
+            "skills": str(data.get("skills") or ""),
+            "experience": data.get("experience")
+            if isinstance(data.get("experience"), list)
+            else [],
+            "education": data.get("education")
+            if isinstance(data.get("education"), list)
+            else [],
+            "projects": data.get("projects")
+            if isinstance(data.get("projects"), list)
+            else [],
+            "certificates": str(data.get("certificates") or ""),
+        }
+        return {"success": True, "template": template}
+
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"CV şablona aktarılırken hata oluştu: {str(e)}",
+        }

@@ -1,6 +1,11 @@
-from ai_analyzer import analyze_cv_with_ai, ask_hr_assistant, generate_ats_optimized_cv
+import html
+from ai_analyzer import (
+    analyze_cv_with_ai,
+    ask_hr_assistant,
+    extract_cv_to_template_json,
+)
 from parser import extract_text_from_cv
-from pdf_report import generate_clean_cv_pdf, generate_diff_cv_pdf, generate_pdf_report
+from pdf_report import generate_pdf_report, generate_templated_cv_pdf
 import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
@@ -81,19 +86,130 @@ def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool)
     return fig
 
 
+def render_cv_preview_html(template: dict, style: str) -> str:
+    """Seçilen şablona göre A4 görünümlü canlı HTML/CSS CV önizlemesi üretir."""
+    if style == "Minimalist Teknik":
+        primary, accent, use_banner, stripe = "#0F172A", "#2563EB", False, "none"
+    elif style == "Yönetici":
+        primary, accent, use_banner, stripe = "#1E293B", "#0F766E", False, "6px solid #0F766E"
+    else:  # Modern Klasik
+        primary, accent, use_banner, stripe = "#0F172A", "#1E3A8A", True, "none"
+
+    esc = lambda x: html.escape(str(x or ""))
+    name = esc(template.get("full_name") or "AD SOYAD").upper()
+    title = esc(template.get("title") or "")
+    contacts = [
+        esc(template.get(k))
+        for k in ("email", "phone", "location", "linkedin", "github")
+        if str(template.get(k) or "").strip()
+    ]
+    contact_line = " &nbsp;|&nbsp; ".join(contacts)
+
+    if use_banner:
+        header_html = f"""
+        <div style="background:{accent}; color:#FFFFFF; padding:18px 22px; text-align:center; border-radius:4px 4px 0 0;">
+            <div style="font-size:20px; font-weight:800; letter-spacing:0.6px;">{name}</div>
+            {f'<div style="font-size:12px; opacity:0.92; margin-top:3px;">{title}</div>' if title else ''}
+            {f'<div style="font-size:10px; opacity:0.88; margin-top:5px;">{contact_line}</div>' if contact_line else ''}
+        </div>
+        """
+    else:
+        header_html = f"""
+        <div style="padding:18px 24px 10px 24px; border-bottom:2px solid {accent};">
+            <div style="font-size:21px; font-weight:800; color:{primary};">{name}</div>
+            {f'<div style="font-size:12px; font-weight:600; color:{accent}; margin-top:2px;">{title}</div>' if title else ''}
+            {f'<div style="font-size:10px; color:#475569; margin-top:4px;">{contact_line}</div>' if contact_line else ''}
+        </div>
+        """
+
+    def sec_title(t):
+        return f'<div style="font-size:11px; font-weight:800; color:{accent}; text-transform:uppercase; border-bottom:1px solid #CBD5E1; padding-bottom:2px; margin:12px 0 6px 0;">{t}</div>'
+
+    body_parts = []
+    if str(template.get("summary") or "").strip():
+        body_parts.append(sec_title("Özet") + f'<div style="font-size:10.5px; color:#1E293B; line-height:1.45;">{esc(template["summary"])}</div>')
+
+    exp_list = [e for e in (template.get("experience") or []) if isinstance(e, dict) and (e.get("role") or e.get("company"))]
+    if exp_list:
+        exp_html = sec_title("Deneyim")
+        for e in exp_list:
+            role, comp, dates = esc(e.get("role")), esc(e.get("company")), esc(e.get("dates"))
+            head = f"{role} - {comp}" if (role and comp) else (role or comp)
+            bullets_html = "".join(
+                f'<li style="margin-bottom:2px;">{esc(b.strip().lstrip("-*• ").strip())}</li>'
+                for b in str(e.get("bullets") or "").splitlines()
+                if b.strip().lstrip("-*• ").strip()
+            )
+            exp_html += f"""
+            <div style="margin-bottom:7px;">
+                <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; color:{primary};">
+                    <span>{head}</span><span style="font-weight:400; font-style:italic; color:#64748B; font-size:10px;">{dates}</span>
+                </div>
+                {f'<ul style="margin:3px 0 0 16px; padding:0; font-size:10px; color:#334155; line-height:1.4;">{bullets_html}</ul>' if bullets_html else ''}
+            </div>
+            """
+        body_parts.append(exp_html)
+
+    edu_list = [ed for ed in (template.get("education") or []) if isinstance(ed, dict) and (ed.get("school") or ed.get("degree"))]
+    if edu_list:
+        edu_html = sec_title("Eğitim")
+        for ed in edu_list:
+            school, deg, dates, det = esc(ed.get("school")), esc(ed.get("degree")), esc(ed.get("dates")), esc(ed.get("details"))
+            edu_html += f"""
+            <div style="margin-bottom:5px;">
+                <div style="display:flex; justify-content:space-between; font-size:10.8px; font-weight:700; color:{primary};">
+                    <span>{school or deg}</span><span style="font-weight:400; font-style:italic; color:#64748B; font-size:10px;">{dates}</span>
+                </div>
+                {f'<div style="font-size:10px; color:#334155;">{deg}</div>' if (school and deg) else ''}
+                {f'<div style="font-size:9.5px; color:#64748B; font-style:italic;">{det}</div>' if det else ''}
+            </div>
+            """
+        body_parts.append(edu_html)
+
+    proj_list = [p for p in (template.get("projects") or []) if isinstance(p, dict) and p.get("name")]
+    if proj_list:
+        p_html = sec_title("Projeler")
+        for p in proj_list:
+            pname, tech, desc = esc(p.get("name")), esc(p.get("tech")), esc(p.get("description"))
+            p_html += f"""
+            <div style="margin-bottom:5px; font-size:10px; color:#334155;">
+                <span style="font-weight:700; color:{primary};">{pname}</span>{f' <span style="color:#64748B;">({tech})</span>' if tech else ''}
+                {f'<div style="margin-top:1px; line-height:1.38;">- {desc}</div>' if desc else ''}
+            </div>
+            """
+        body_parts.append(p_html)
+
+    if str(template.get("skills") or "").strip():
+        body_parts.append(sec_title("Yetkinlikler") + f'<div style="font-size:10px; color:#1E293B; line-height:1.4;">{esc(template["skills"])}</div>')
+
+    if str(template.get("certificates") or "").strip():
+        certs_html = "".join(
+            f'<li style="margin-bottom:1px;">{esc(c.strip().lstrip("-*• ").strip())}</li>'
+            for c in str(template.get("certificates")).splitlines()
+            if c.strip().lstrip("-*• ").strip()
+        )
+        body_parts.append(sec_title("Sertifikalar ve Eğitimler") + f'<ul style="margin:2px 0 0 16px; padding:0; font-size:10px; color:#334155;">{certs_html}</ul>')
+
+    return f"""
+    <div style="background:#FFFFFF; color:#0F172A; border:1px solid #CBD5E1; border-left:{stripe}; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,0.12); overflow:hidden; font-family: Arial, Helvetica, sans-serif;">
+        {header_html}
+        <div style="padding:10px 24px 20px 24px;">
+            {''.join(body_parts)}
+        </div>
+    </div>
+    """
+
+
 st.set_page_config(
     page_title="ATS CV Analiz Aracı", page_icon="📄", layout="wide"
 )
 st.markdown(
     """
 <style>
-    /* Genel sayfa üst boşluğunu daralt */
     .block-container {
         padding-top: 1.5rem;
         padding-bottom: 2rem;
     }
-
-    /* Özel Üst Banner (Hero) - Her iki temada da şık görünür */
     .hero-banner {
         background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #2563EB 100%);
         padding: 2.2rem 2.5rem;
@@ -143,8 +259,6 @@ st.markdown(
         font-weight: 500;
         color: #F8FAFC;
     }
-
-    /* Skor / Metrik kutuları - Açık ve Koyu temaya OTOMATİK uyumlu */
     div[data-testid="stMetric"] {
         background-color: var(--secondary-background-color);
         border: 1px solid rgba(148, 163, 184, 0.25);
@@ -152,8 +266,6 @@ st.markdown(
         border-radius: 12px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
     }
-
-    /* Kart içindeki etiket (Genel ATS Skoru vb.) ve değer renkleri */
     div[data-testid="stMetricLabel"] {
         color: var(--text-color);
         opacity: 0.85;
@@ -163,13 +275,9 @@ st.markdown(
         color: var(--text-color);
         font-weight: 800;
     }
-
-    /* Sekme başlıklarını belirginleştir */
     button[data-baseweb="tab"] {
         font-weight: 600;
     }
-
-    /* Ana analiz butonu */
     div.stButton > button[kind="primary"] {
         border-radius: 10px;
         padding: 0.6rem 1.2rem;
@@ -232,7 +340,6 @@ with col_left:
         "🚀 CV'yi Analiz Et", type="primary", use_container_width=True
     )
 
-# Analiz butonuna basıldığında hesapla ve sonuçları st.session_state içinde sakla
 if analyze_btn:
     if uploaded_file is None:
         st.warning("Lütfen önce bir PDF, DOCX veya görsel dosyası yükleyin.")
@@ -281,7 +388,6 @@ if analyze_btn:
                 else:
                     verdict = "Geçmez"
 
-            # Tüm analiz verisini ve sohbet bilgilerini hafızada sakla
             st.session_state["last_analysis"] = {
                 "parsed": parsed,
                 "rule_result": rule_result,
@@ -296,8 +402,7 @@ if analyze_btn:
             st.session_state["last_job_desc"] = job_desc
             st.session_state["last_seniority"] = seniority
             st.session_state["hr_chat"] = []
-            # Yeni CV yüklendiğinde eski editör taslağını sıfırla
-            st.session_state.pop("editable_cv", None)
+            st.session_state.pop("cv_template", None)
 
 with col_right:
     st.subheader("2. Analiz Sonuçları")
@@ -324,7 +429,6 @@ with col_right:
                 " Vision OCR** ile metne dönüştürüldü."
             )
 
-        # Skor Kartları
         m1, m2, m3 = st.columns(3)
         m1.metric("Genel ATS Skoru", f"{final_score} / 100")
         m2.metric("Kural Skoru", f"{rule_score} / 100")
@@ -348,7 +452,6 @@ with col_right:
 
         st.progress(final_score / 100)
 
-        # --- GÖRSEL ATS SKOR DAĞILIM GRAFİĞİ ---
         st.markdown("#### 📊 Kriter Bazlı ATS Dağılımı")
         effective_ai_score = (
             int(ai_result["data"].get("ai_score", rule_score))
@@ -362,7 +465,6 @@ with col_right:
         )
         st.plotly_chart(radar_fig, use_container_width=True)
 
-        # --- PDF RAPOR İNDİRME BUTONU ---
         pdf_bytes = generate_pdf_report(
             final_score=final_score,
             rule_score=rule_score,
@@ -378,11 +480,10 @@ with col_right:
             use_container_width=True,
         )
 
-        # Sekmeli Sonuç Görünümü (4 Sekme)
         tab1, tab2, tab3, tab4 = st.tabs([
             "✅ Kural Tabanlı Kontroller",
             "🤖 Yapay Zeka Yorumu",
-            "✨ CV Düzenle & İndir",
+            "✨ Şablonlu CV Oluşturucu",
             "📄 Okunan Metin",
         ])
 
@@ -431,18 +532,15 @@ with col_right:
             elif ai_result and ai_result["success"]:
                 data = ai_result["data"]
 
-                # 1. İlk 6 Saniye İzlenimi
                 first_imp = data.get("first_impression_6sec")
                 if first_imp:
                     st.info(
                         f"**⏱️ İK'cının İlk 6 Saniye İzlenimi:**\n\n{first_imp}"
                     )
 
-                # 2. Genel Değerlendirme
                 st.markdown("#### Genel Değerlendirme")
                 st.write(data.get("summary", ""))
 
-                # 3. Kategori Bazlı İK Puanlaması (Radar Grafiği)
                 cat_scores = data.get("category_scores", {})
                 if isinstance(cat_scores, dict) and cat_scores:
                     st.markdown("#### 📊 Kategori Bazlı İK Puanlaması")
@@ -487,19 +585,16 @@ with col_right:
                     )
                     st.plotly_chart(hr_fig, use_container_width=True)
 
-                # 4. Kırmızı Bayraklar
                 red_flags = data.get("red_flags", [])
                 if isinstance(red_flags, list) and red_flags:
                     st.markdown("#### 🚩 Kırmızı Bayraklar & Dikkat Çeken Riskler")
                     for flag in red_flags:
                         st.warning(str(flag))
 
-                # 5. Eksik Kritik Yetkinlikler
                 st.markdown("#### Eksik Kritik Yetkinlikler")
                 for skill in data.get("missing_skills", []):
                     st.write(f"- {skill}")
 
-                # 6. Eksik Anahtar Kelime Köprüsü
                 kw_bridge = data.get("keyword_bridge", [])
                 if isinstance(kw_bridge, list) and kw_bridge:
                     st.markdown("#### 🔑 Eksik Anahtar Kelime Köprüsü")
@@ -515,7 +610,6 @@ with col_right:
                                 f" *{item.get('example_sentence', '')}*"
                             )
 
-                # 7. Güçlendirilebilecek Cümleler
                 st.markdown("#### Güçlendirilebilecek Cümleler")
                 for item in data.get("bullet_improvements", []):
                     with st.expander(
@@ -525,7 +619,6 @@ with col_right:
                         st.write(f"**Önerilen:** {item.get('improved', '')}")
                         st.caption(f"💡 {item.get('reason', '')}")
 
-                # 8. Mülakat Soruları Simülasyonu
                 questions = data.get("interview_questions", [])
                 if isinstance(questions, list) and questions:
                     st.markdown("#### 🎤 Mülakatta Sorulması Muhtemel Sorular")
@@ -537,89 +630,137 @@ with col_right:
                                 f"**Neden soruluyor?** {q.get('why_asked', '')}"
                             )
 
-                # 9. Acil Aksiyon Planı
                 st.markdown("#### Acil Aksiyon Planı")
                 for i, step in enumerate(data.get("action_plan", []), 1):
                     st.write(f"{i}. {step}")
 
         with tab3:
-            st.markdown("#### ✨ Canlı ATS CV Düzenleyici")
+            st.markdown("#### ✨ Şablonlu Canlı CV Oluşturucu")
             st.caption(
-                "Yapay zeka ile eksikleri giderilmiş tek sütunlu bir CV taslağı "
-                "oluşturun, aşağıda dilediğiniz gibi düzenleyin ve kırmızı vurgulu "
-                "veya temiz PDF olarak indirin."
+                "Mevcut CV'nizi tek tıkla profesyonel bir şablona aktarın, "
+                "soldan alanları düzenleyin ve sağdaki canlı A4 önizlemesini "
+                "görerek doğrudan PDF olarak indirin."
             )
 
-            # Taslak oluşturma butonu
-            if st.button(
-                "🪄 CV'mi ATS Uyumlu Yeniden Yaz",
-                type="primary",
-                use_container_width=True,
-            ):
-                if not (ai_result and ai_result.get("success")):
-                    st.warning(
-                        "Önce sol taraftan Yapay Zeka analizi açık şekilde CV'nizi analiz edin."
-                    )
-                else:
-                    with st.spinner("ATS uyumlu yeni CV taslağınız hazırlanıyor..."):
-                        draft_res = generate_ats_optimized_cv(
+            top1, top2 = st.columns([1.2, 1])
+            with top1:
+                if st.button(
+                    "🤖 Mevcut CV'mi Şablona Aktar (AI Otomatik Doldur)",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    with st.spinner("CV bilgileriniz şablona aktarılıyor ve güçlendiriliyor..."):
+                        ext_res = extract_cv_to_template_json(
                             cv_text=parsed["text"],
                             job_desc=st.session_state.get("last_job_desc", ""),
                             seniority=st.session_state.get("last_seniority", "Genel"),
-                            ai_data=ai_result["data"],
+                            ai_data=ai_result["data"] if (ai_result and ai_result.get("success")) else None,
                         )
-                        if draft_res["success"]:
-                            st.session_state["editable_cv"] = draft_res["cv_text"]
-                            st.success("Taslak hazır! Aşağıdan düzenleyip indirebilirsiniz.")
+                        if ext_res["success"]:
+                            st.session_state["cv_template"] = ext_res["template"]
+                            st.success("Şablon dolduruldu! Aşağıdan düzenleyebilirsiniz.")
                         else:
-                            st.error(draft_res["error"])
+                            st.error(ext_res["error"])
+            with top2:
+                selected_style = st.selectbox(
+                    "🎨 Şablon Tasarımı",
+                    options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
+                    index=0,
+                )
 
-            # Editörde gösterilecek varsayılan metin (henüz AI taslağı yoksa ham metin)
-            default_cv = st.session_state.get("editable_cv", parsed["text"])
-            edited_cv = st.text_area(
-                "Düzenlenebilir CV İçeriği (# Başlık, ## Bölüm, - Madde formatını koruyabilirsiniz)",
-                value=default_cv,
-                height=420,
-                key="cv_editor_area",
-            )
-            st.session_state["editable_cv"] = edited_cv
+            if "cv_template" not in st.session_state:
+                st.session_state["cv_template"] = {
+                    "full_name": "",
+                    "title": "",
+                    "email": "",
+                    "phone": "",
+                    "location": "",
+                    "linkedin": "",
+                    "github": "",
+                    "summary": "",
+                    "skills": "",
+                    "experience": [{"role": "", "company": "", "dates": "", "bullets": ""}],
+                    "education": [{"degree": "", "school": "", "dates": "", "details": ""}],
+                    "projects": [{"name": "", "tech": "", "description": ""}],
+                    "certificates": "",
+                }
 
-            # İndirme butonları (Kırmızı Vurgulu PDF, Temiz PDF ve TXT)
-            dl1, dl2, dl3 = st.columns(3)
-            diff_pdf_bytes = generate_diff_cv_pdf(
-                original_text=parsed["text"],
-                edited_text=edited_cv,
-            )
-            clean_pdf_bytes = generate_clean_cv_pdf(edited_cv)
+            tpl = st.session_state["cv_template"]
 
-            dl1.download_button(
-                label="🔴 Değişiklikli CV İndir (PDF)",
-                data=diff_pdf_bytes,
-                file_name="ATS_Degisiklikli_CV.pdf",
-                mime="application/pdf",
-                use_container_width=True,
-                help="Yeni eklenen veya değiştirilen kısımlar kırmızı renkle vurgulanır.",
-            )
-            dl2.download_button(
-                label="📥 Temiz CV İndir (PDF)",
-                data=clean_pdf_bytes,
-                file_name="ATS_Uyumlu_CV.pdf",
-                mime="application/pdf",
-                use_container_width=True,
-            )
-            dl3.download_button(
-                label="📝 Metin İndir (.txt)",
-                data=edited_cv.encode("utf-8"),
-                file_name="ATS_Uyumlu_CV.txt",
-                mime="text/plain",
-                use_container_width=True,
-            )
+            ed_col, prev_col = st.columns([1, 1.05], gap="medium")
+
+            with ed_col:
+                st.markdown("##### 📝 Bilgileri Düzenle")
+                with st.expander("👤 Kişisel Bilgiler & Özet", expanded=True):
+                    tpl["full_name"] = st.text_input("Ad Soyad", value=tpl.get("full_name", ""))
+                    tpl["title"] = st.text_input("Unvan / Hedef Pozisyon", value=tpl.get("title", ""))
+                    c1, c2 = st.columns(2)
+                    tpl["email"] = c1.text_input("E-posta", value=tpl.get("email", ""))
+                    tpl["phone"] = c2.text_input("Telefon", value=tpl.get("phone", ""))
+                    tpl["location"] = st.text_input("Şehir / Ülke", value=tpl.get("location", ""))
+                    l1, l2 = st.columns(2)
+                    tpl["linkedin"] = l1.text_input("LinkedIn", value=tpl.get("linkedin", ""))
+                    tpl["github"] = l2.text_input("GitHub", value=tpl.get("github", ""))
+                    tpl["summary"] = st.text_area("Profesyonel Özet", value=tpl.get("summary", ""), height=90)
+
+                with st.expander("💼 Deneyim", expanded=False):
+                    for idx, exp in enumerate(tpl.get("experience", [])):
+                        st.markdown(f"**Deneyim {idx + 1}**")
+                        e1, e2 = st.columns(2)
+                        exp["role"] = e1.text_input("Pozisyon", value=exp.get("role", ""), key=f"exp_role_{idx}")
+                        exp["company"] = e2.text_input("Şirket / Kurum", value=exp.get("company", ""), key=f"exp_comp_{idx}")
+                        exp["dates"] = st.text_input("Tarih", value=exp.get("dates", ""), key=f"exp_date_{idx}")
+                        exp["bullets"] = st.text_area("Açıklamalar (her satıra 1 madde)", value=exp.get("bullets", ""), height=80, key=f"exp_bul_{idx}")
+                    if st.button("➕ Deneyim Ekle"):
+                        tpl["experience"].append({"role": "", "company": "", "dates": "", "bullets": ""})
+                        st.rerun()
+
+                with st.expander("🎓 Eğitim", expanded=False):
+                    for idx, ed in enumerate(tpl.get("education", [])):
+                        st.markdown(f"**Eğitim {idx + 1}**")
+                        ed["school"] = st.text_input("Okul / Üniversite", value=ed.get("school", ""), key=f"edu_sch_{idx}")
+                        ed1, ed2 = st.columns(2)
+                        ed["degree"] = ed1.text_input("Bölüm / Derece", value=ed.get("degree", ""), key=f"edu_deg_{idx}")
+                        ed["dates"] = ed2.text_input("Tarih", value=ed.get("dates", ""), key=f"edu_date_{idx}")
+                        ed["details"] = st.text_input("Not / Ortalama (opsiyonel)", value=ed.get("details", ""), key=f"edu_det_{idx}")
+                    if st.button("➕ Eğitim Ekle"):
+                        tpl["education"].append({"degree": "", "school": "", "dates": "", "details": ""})
+                        st.rerun()
+
+                with st.expander("🚀 Projeler", expanded=False):
+                    for idx, proj in enumerate(tpl.get("projects", [])):
+                        st.markdown(f"**Proje {idx + 1}**")
+                        p1, p2 = st.columns(2)
+                        proj["name"] = p1.text_input("Proje Adı", value=proj.get("name", ""), key=f"proj_name_{idx}")
+                        proj["tech"] = p2.text_input("Teknolojiler", value=proj.get("tech", ""), key=f"proj_tech_{idx}")
+                        proj["description"] = st.text_area("Kısa Açıklama", value=proj.get("description", ""), height=65, key=f"proj_desc_{idx}")
+                    if st.button("➕ Proje Ekle"):
+                        tpl["projects"].append({"name": "", "tech": "", "description": ""})
+                        st.rerun()
+
+                with st.expander("🛠️ Yetkinlikler & Sertifikalar", expanded=False):
+                    tpl["skills"] = st.text_area("Yetkinlikler (virgülle ayırın)", value=tpl.get("skills", ""), height=75)
+                    tpl["certificates"] = st.text_area("Sertifikalar (her satıra 1 adet)", value=tpl.get("certificates", ""), height=75)
+
+            with prev_col:
+                st.markdown("##### 👁️ Canlı A4 Önizleme")
+                preview_html = render_cv_preview_html(tpl, selected_style)
+                st.markdown(preview_html, unsafe_allow_html=True)
+                st.write("")
+                templated_pdf_bytes = generate_templated_cv_pdf(tpl, selected_style)
+                st.download_button(
+                    label=f"📥 Bu Şablonla CV İndir ({selected_style} PDF)",
+                    data=templated_pdf_bytes,
+                    file_name=f"ATS_CV_{selected_style.replace(' ', '_')}.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    use_container_width=True,
+                )
 
         with tab4:
             st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
             st.text_area("Ham Metin", value=parsed["text"], height=300)
 
-# --- İNTERAKTİF İK ASİSTANI (SOHBET) ---
 st.divider()
 st.subheader("💬 İK'cıya Sor (Ön Yazı / LinkedIn / Mülakat Koçu)")
 

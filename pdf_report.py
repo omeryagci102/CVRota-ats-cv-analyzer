@@ -487,3 +487,230 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
             pdf.multi_cell(pdf.epw, 5.5, clean_text(line))
 
     return bytes(pdf.output())
+def generate_templated_cv_pdf(
+    template: dict, style: str = "Modern Klasik"
+) -> bytes:
+    """
+    Yapısal CV verisini (template dict) seçilen şablona göre
+    ('Modern Klasik', 'Minimalist Teknik', 'Yönetici')
+    profesyonel bir A4 PDF CV olarak üretir.
+    """
+    pdf = FPDF()
+    margin = 14
+    pdf.set_left_margin(margin)
+    pdf.set_right_margin(margin)
+    pdf.set_top_margin(12)
+    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.add_page()
+
+    # Şablon Renk Paletleri (R, G, B)
+    if style == "Minimalist Teknik":
+        primary = (15, 23, 42)     # Koyu arduvaz
+        accent = (37, 99, 235)     # Canlı mavi
+        muted = (71, 85, 105)
+        use_banner = False
+        use_sidebar_stripe = False
+    elif style == "Yönetici":
+        primary = (30, 41, 59)     # Antrasit
+        accent = (15, 118, 110)    # Kurumsal petrol yeşili
+        muted = (71, 85, 105)
+        use_banner = False
+        use_sidebar_stripe = True
+    else:  # Modern Klasik
+        primary = (15, 23, 42)     # Lacivert
+        accent = (30, 58, 138)     # Koyu mavi
+        muted = (71, 85, 105)
+        use_banner = True
+        use_sidebar_stripe = False
+
+    # İsteğe bağlı sol vurgu şeridi (Yönetici şablonu)
+    if use_sidebar_stripe:
+        pdf.set_fill_color(*accent)
+        pdf.rect(0, 0, 5, 297, "F")
+
+    # --- ÜST BAŞLIK (AD, UNVAN, İLETİŞİM) ---
+    full_name = clean_text(template.get("full_name", "")).upper() or "AD SOYAD"
+    title = clean_text(template.get("title", ""))
+
+    contact_items = []
+    for key in ("email", "phone", "location", "linkedin", "github"):
+        val = str(template.get(key) or "").strip()
+        if val:
+            contact_items.append(clean_text(val))
+    contact_line = "  |  ".join(contact_items)
+
+    if use_banner:
+        pdf.set_fill_color(*accent)
+        pdf.rect(0, 0, 210, 34, "F")
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_xy(margin, 7)
+        pdf.set_font("Helvetica", "B", 19)
+        pdf.cell(pdf.epw, 8, full_name, ln=True, align="C")
+        if title:
+            pdf.set_font("Helvetica", "", 11)
+            pdf.set_x(margin)
+            pdf.cell(pdf.epw, 6, title, ln=True, align="C")
+        if contact_line:
+            pdf.set_font("Helvetica", "", 8.8)
+            pdf.set_x(margin)
+            pdf.cell(pdf.epw, 6, contact_line, ln=True, align="C")
+        pdf.set_y(39)
+    else:
+        pdf.set_text_color(*primary)
+        pdf.set_font("Helvetica", "B", 20)
+        pdf.set_x(margin)
+        pdf.cell(pdf.epw, 9, full_name, ln=True, align="L")
+        if title:
+            pdf.set_text_color(*accent)
+            pdf.set_font("Helvetica", "B", 11)
+            pdf.set_x(margin)
+            pdf.cell(pdf.epw, 6, title, ln=True, align="L")
+        if contact_line:
+            pdf.set_text_color(*muted)
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_x(margin)
+            pdf.multi_cell(pdf.epw, 5, contact_line)
+        pdf.ln(1)
+        y = pdf.get_y()
+        pdf.set_draw_color(*accent)
+        pdf.set_line_width(0.6)
+        pdf.line(margin, y, 210 - margin, y)
+        pdf.set_line_width(0.2)
+        pdf.ln(4)
+
+    def _section_header(sec_title: str):
+        pdf.ln(2)
+        pdf.set_x(margin)
+        pdf.set_text_color(*accent)
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(pdf.epw, 6, clean_text(sec_title.upper()), ln=True)
+        y_pos = pdf.get_y()
+        pdf.set_draw_color(203, 213, 225)
+        pdf.line(margin, y_pos, 210 - margin, y_pos)
+        pdf.ln(2)
+
+    # --- ÖZET ---
+    summary = str(template.get("summary") or "").strip()
+    if summary:
+        _section_header("Ozet")
+        pdf.set_text_color(30, 41, 59)
+        pdf.set_font("Helvetica", "", 9.8)
+        pdf.set_x(margin)
+        pdf.multi_cell(pdf.epw, 5.2, clean_text(summary))
+        pdf.ln(1)
+
+    # --- DENEYİM ---
+    experiences = template.get("experience") or []
+    valid_exp = [e for e in experiences if isinstance(e, dict) and (e.get("role") or e.get("company"))]
+    if valid_exp:
+        _section_header("Deneyim")
+        for exp in valid_exp:
+            role = clean_text(exp.get("role", ""))
+            company = clean_text(exp.get("company", ""))
+            dates = clean_text(exp.get("dates", ""))
+            header_left = f"{role} - {company}" if (role and company) else (role or company)
+
+            pdf.set_x(margin)
+            pdf.set_text_color(*primary)
+            pdf.set_font("Helvetica", "B", 10.2)
+            # Sol başlık ve sağ tarih hizalaması
+            if dates:
+                pdf.cell(pdf.epw * 0.72, 5.5, header_left)
+                pdf.set_text_color(*muted)
+                pdf.set_font("Helvetica", "I", 9.2)
+                pdf.cell(pdf.epw * 0.28, 5.5, dates, ln=True, align="R")
+            else:
+                pdf.cell(pdf.epw, 5.5, header_left, ln=True)
+
+            bullets = str(exp.get("bullets") or "").splitlines()
+            pdf.set_text_color(30, 41, 59)
+            pdf.set_font("Helvetica", "", 9.5)
+            for b in bullets:
+                b_clean = b.strip().lstrip("-*• ").strip()
+                if b_clean:
+                    pdf.set_x(margin + 3)
+                    pdf.multi_cell(pdf.epw - 3, 5, clean_text(f"- {b_clean}"))
+            pdf.ln(2)
+
+    # --- EĞİTİM ---
+    educations = template.get("education") or []
+    valid_edu = [ed for ed in educations if isinstance(ed, dict) and (ed.get("school") or ed.get("degree"))]
+    if valid_edu:
+        _section_header("Egitim")
+        for ed in valid_edu:
+            degree = clean_text(ed.get("degree", ""))
+            school = clean_text(ed.get("school", ""))
+            dates = clean_text(ed.get("dates", ""))
+            details = clean_text(ed.get("details", ""))
+
+            pdf.set_x(margin)
+            pdf.set_text_color(*primary)
+            pdf.set_font("Helvetica", "B", 10)
+            left_text = f"{school}" if school else degree
+            if dates:
+                pdf.cell(pdf.epw * 0.72, 5.2, left_text)
+                pdf.set_text_color(*muted)
+                pdf.set_font("Helvetica", "I", 9.2)
+                pdf.cell(pdf.epw * 0.28, 5.2, dates, ln=True, align="R")
+            else:
+                pdf.cell(pdf.epw, 5.2, left_text, ln=True)
+
+            if degree and school:
+                pdf.set_x(margin)
+                pdf.set_text_color(30, 41, 59)
+                pdf.set_font("Helvetica", "", 9.5)
+                pdf.multi_cell(pdf.epw, 5, degree)
+            if details:
+                pdf.set_x(margin)
+                pdf.set_text_color(*muted)
+                pdf.set_font("Helvetica", "I", 9.2)
+                pdf.multi_cell(pdf.epw, 4.8, details)
+            pdf.ln(1.5)
+
+    # --- PROJELER ---
+    projects = template.get("projects") or []
+    valid_proj = [p for p in projects if isinstance(p, dict) and p.get("name")]
+    if valid_proj:
+        _section_header("Projeler")
+        for proj in valid_proj:
+            name = clean_text(proj.get("name", ""))
+            tech = clean_text(proj.get("tech", ""))
+            desc = clean_text(proj.get("description", ""))
+
+            pdf.set_x(margin)
+            pdf.set_text_color(*primary)
+            pdf.set_font("Helvetica", "B", 10)
+            proj_title = f"{name}  ({tech})" if tech else name
+            pdf.multi_cell(pdf.epw, 5.2, proj_title)
+            if desc:
+                pdf.set_x(margin + 3)
+                pdf.set_text_color(30, 41, 59)
+                pdf.set_font("Helvetica", "", 9.5)
+                pdf.multi_cell(pdf.epw - 3, 5, clean_text(f"- {desc}"))
+            pdf.ln(1.5)
+
+    # --- YETKİNLİKLER ---
+    skills = str(template.get("skills") or "").strip()
+    if skills:
+        _section_header("Yetkinlikler")
+        pdf.set_text_color(30, 41, 59)
+        pdf.set_font("Helvetica", "", 9.6)
+        pdf.set_x(margin)
+        pdf.multi_cell(pdf.epw, 5.2, clean_text(skills))
+        pdf.ln(1)
+
+    # --- SERTİFİKALAR ---
+    certs = str(template.get("certificates") or "").strip()
+    if certs:
+        _section_header("Sertifikalar ve Egitimler")
+        pdf.set_text_color(30, 41, 59)
+        pdf.set_font("Helvetica", "", 9.5)
+        for c_line in certs.splitlines():
+            c_clean = c_line.strip().lstrip("-*• ").strip()
+            if c_clean:
+                pdf.set_x(margin + 3)
+                pdf.multi_cell(pdf.epw - 3, 5, clean_text(f"- {c_clean}"))
+
+    return bytes(pdf.output())
+
+
