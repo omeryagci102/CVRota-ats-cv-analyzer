@@ -34,14 +34,12 @@ def _safe_parse_json(raw_text: str) -> dict:
         raise ValueError("Yapay zeka boş yanıt döndürdü.")
 
     cleaned = raw_text.strip()
-    # Başındaki ve sonundaki ```json ... ``` bloklarını temizle
     cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s*```$", "", cleaned)
 
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError:
-        # Eğer metnin içinde başka yazı varsa ilk { ... } bloğunu ayıkla
         match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
         if match:
             return json.loads(match.group(0))
@@ -76,6 +74,13 @@ def _normalize_ai_data(data: dict) -> dict:
         "verdict": str(data.get("verdict") or "Riskli"),
         "first_impression_6sec": str(data.get("first_impression_6sec") or ""),
         "summary": str(data.get("summary") or ""),
+        "rewritten_summary": str(data.get("rewritten_summary") or ""),
+        "strengths": _to_list(data.get("strengths")),
+        "role_matches": [
+            item
+            for item in _to_list(data.get("role_matches"))
+            if isinstance(item, dict)
+        ],
         "category_scores": {
             "role_fit": _to_score(raw_cats.get("role_fit"), 50),
             "impact_metrics": _to_score(raw_cats.get("impact_metrics"), 50),
@@ -104,6 +109,7 @@ def _normalize_ai_data(data: dict) -> dict:
         "action_plan": _to_list(data.get("action_plan")),
     }
 
+
 def analyze_cv_with_ai(
     cv_text: str,
     job_desc: str = "",
@@ -123,19 +129,18 @@ def analyze_cv_with_ai(
         client = genai.Client(api_key=api_key)
 
         job_context = (
-            f"\n\nHEDEF İŞ İLANI:\n{job_desc}"
+            f"HEDEF İŞ İLANI:\n{job_desc}"
             if job_desc and job_desc.strip()
             else (
-                "\n\n(Hedef iş ilanı verilmedi; genel bir Yönetim Bilişim"
-                " Sistemleri / Yazılım / Veri pozisyonu standartlarına göre"
-                " değerlendir.)"
+                "Hedef iş ilanı verilmedi; genel sektör standartlarına göre"
+                " değerlendir."
             )
         )
 
         prompt = f"""
 Sen 15+ yıl deneyimli kıdemli bir İK Direktörü ve ATS (Aday Takip Sistemi) uzmanısın.
 Aşağıdaki CV'yi hedef deneyim seviyesine ({seniority}) göre adil, gerçekçi ve yapıcı şekilde değerlendir.
-{f'HEDEF İŞ İLANI:{chr(10)}{job_desc}' if job_desc and job_desc.strip() else 'Hedef iş ilanı verilmedi; genel sektör standartlarına göre değerlendir.'}
+{job_context}
 
 Yanıtını SADECE aşağıdaki JSON şemasına birebir uyan geçerli bir JSON olarak döndür:
 {{
@@ -192,7 +197,6 @@ Yanıtını SADECE aşağıdaki JSON şemasına birebir uyan geçerli bir JSON o
 CV METNİ:
 {cv_text}
 """
-
 
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -279,6 +283,8 @@ ADAYIN YENİ SORUSU:
             "success": False,
             "error": f"Yanıt oluşturulurken hata oluştu: {str(e)}",
         }
+
+
 def generate_ats_optimized_cv(
     cv_text: str,
     job_desc: str,
@@ -355,6 +361,8 @@ MEVCUT CV METNİ:
             "success": False,
             "error": f"CV taslağı oluşturulurken hata oluştu: {str(e)}",
         }
+
+
 def extract_cv_to_template_json(
     cv_text: str,
     job_desc: str = "",
@@ -454,7 +462,6 @@ CV METNİ:
         )
         data = _safe_parse_json(raw_text)
 
-        # Eksik alanlara karşı güvenli varsayılanlar
         template = {
             "full_name": str(data.get("full_name") or ""),
             "title": str(data.get("title") or ""),
@@ -483,7 +490,9 @@ CV METNİ:
             "success": False,
             "error": f"CV şablona aktarılırken hata oluştu: {str(e)}",
         }
-    def run_mock_interview_turn(
+
+
+def run_mock_interview_turn(
     cv_text: str,
     job_desc: str,
     seniority: str,
@@ -494,7 +503,7 @@ CV METNİ:
     history: list,
     user_answer: str = "",
 ) -> dict:
-     """
+    """
     Gerçekçi çok turlu mülakat simülasyonu için tek bir adım çalıştırır.
     - question_index == 0 ve user_answer == "" ise ilk soruyu üretir.
     - Diğer durumlarda adayın son cevabını puanlar (0-100), kısa bir İK
@@ -509,12 +518,20 @@ CV METNİ:
 
         transcript_lines = []
         for h in history:
-            role_label = "İK / Mülakatçı" if h.get("role") == "interviewer" else "Aday"
+            role_label = (
+                "İK / Mülakatçı" if h.get("role") == "interviewer" else "Aday"
+            )
             transcript_lines.append(f"{role_label}: {h.get('content', '')}")
-        transcript_text = "\n".join(transcript_lines) if transcript_lines else "(Mülakat yeni başlıyor.)"
+        transcript_text = (
+            "\n".join(transcript_lines)
+            if transcript_lines
+            else "(Mülakat yeni başlıyor.)"
+        )
 
-        is_first = (question_index == 0 and not user_answer.strip())
-        is_last_answer = (question_index >= total_questions and bool(user_answer.strip()))
+        is_first = question_index == 0 and not user_answer.strip()
+        is_last_answer = (
+            question_index >= total_questions and bool(user_answer.strip())
+        )
 
         job_block = (
             f"\nHEDEF İŞ İLANI:\n{job_desc[:2000]}"
@@ -616,7 +633,9 @@ def generate_mock_interview_report(
             f"{'Mülakatçı' if h.get('role') == 'interviewer' else 'Aday'}: {h.get('content', '')}"
             for h in history
         )
-        scores = [int(e.get("score", 0)) for e in evaluations if isinstance(e, dict)]
+        scores = [
+            int(e.get("score", 0)) for e in evaluations if isinstance(e, dict)
+        ]
         avg_score = int(sum(scores) / max(1, len(scores))) if scores else 0
 
         prompt = f"""
@@ -665,4 +684,3 @@ Yanıtını SADECE aşağıdaki geçerli JSON şemasında döndür:
             "success": False,
             "error": f"Mülakat karnesi oluşturulamadı: {str(e)}",
         }
-
