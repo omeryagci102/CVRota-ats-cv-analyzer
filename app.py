@@ -3,20 +3,14 @@ from ai_analyzer import (
     analyze_cv_with_ai,
     ask_hr_assistant,
     extract_cv_to_template_json,
+    generate_mock_interview_report,
+    run_mock_interview_turn,
 )
 from parser import extract_text_from_cv
 from pdf_report import generate_pdf_report, generate_templated_cv_pdf
 import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
-from ai_analyzer import (
-    analyze_cv_with_ai,
-    ask_hr_assistant,
-    evaluate_interview_answer,
-    extract_cv_to_template_json,
-    generate_mock_interview_report,
-    run_mock_interview_turn,
-)
 
 
 @st.cache_data(show_spinner=False, ttl=3600)
@@ -784,7 +778,7 @@ else:
                             unsafe_allow_html=True,
                         )
 
-                # --- YENİ: ÖLÇÜLEBİLİR ETKİ, AKSİYON FİİLLERİ & KLİŞELER ---
+                # --- ÖLÇÜLEBİLİR ETKİ, AKSİYON FİİLLERİ & KLİŞELER ---
                 impact = rule_result.get("impact", {})
                 if impact:
                     st.markdown("#### 📈 Etki, Aksiyon Fiilleri & İfade Kalitesi")
@@ -850,7 +844,7 @@ else:
                     st.markdown("#### Genel Değerlendirme")
                     st.write(data.get("summary", ""))
 
-                    # --- YENİ: KOPYALANABİLİR HAZIR YENİ ÖZET ---
+                    # --- KOPYALANABİLİR HAZIR YENİ ÖZET ---
                     rewritten_sum = data.get("rewritten_summary")
                     if rewritten_sum:
                         st.markdown(
@@ -862,14 +856,14 @@ else:
                         )
                         st.code(rewritten_sum, language=None)
 
-                    # --- YENİ: GÜÇLÜ YÖNLER ---
+                    # --- GÜÇLÜ YÖNLER ---
                     strengths = data.get("strengths", [])
                     if isinstance(strengths, list) and strengths:
                         st.markdown("#### 🌟 Öne Çıkan Güçlü Yönleriniz")
                         for s_item in strengths:
                             st.success(f"✓ {s_item}")
 
-                    # --- YENİ: UYGUN 3 ROL TAHMİNİ ---
+                    # --- UYGUN 3 ROL TAHMİNİ ---
                     role_matches = data.get("role_matches", [])
                     if isinstance(role_matches, list) and role_matches:
                         st.markdown("#### 🎯 CV'nize En Uygun 3 Pozisyon")
@@ -977,6 +971,9 @@ else:
                     for i, step in enumerate(data.get("action_plan", []), 1):
                         st.write(f"{i}. {step}")
 
+    # ==========================================================================
+    # GERÇEKÇİ MÜLAKAT SİMÜLATÖRÜ
+    # ==========================================================================
     st.divider()
     st.subheader("🎤 Gerçekçi Mülakat Simülatörü")
 
@@ -987,7 +984,6 @@ else:
             "simülasyonu başlatabilirsiniz."
         )
     else:
-        # Oturum durumunu güvenli başlat
         if "mock_active" not in st.session_state:
             st.session_state["mock_active"] = False
             st.session_state["mock_finished"] = False
@@ -997,7 +993,6 @@ else:
             st.session_state["mock_total_q"] = 5
             st.session_state["mock_report"] = None
 
-        # --- AYARLAR PANELİ (Mülakat başlamadan önce veya bittikten sonra) ---
         if not st.session_state["mock_active"]:
             with st.container(border=True):
                 st.markdown("##### ⚙️ Mülakat Ayarları")
@@ -1061,7 +1056,6 @@ else:
                     else:
                         st.error(first_turn["error"])
 
-        # --- AKTİF MÜLAKAT EKRANI ---
         if st.session_state["mock_active"] or st.session_state["mock_finished"]:
             total_q = st.session_state["mock_total_q"]
             evals = st.session_state["mock_evaluations"]
@@ -1091,7 +1085,6 @@ else:
 
             st.progress(len(evals) / max(1, total_q))
 
-            # Sohbet geçmişi
             for h in st.session_state["mock_history"]:
                 if h["role"] == "interviewer":
                     with st.chat_message("assistant"):
@@ -1100,7 +1093,6 @@ else:
                     with st.chat_message("user"):
                         st.markdown(h["content"])
 
-            # Son cevabın anlık İK notu
             if evals and not st.session_state["mock_finished"]:
                 last_ev = evals[-1]
                 with st.expander(
@@ -1111,7 +1103,6 @@ else:
                     st.write(f"**⚠️ Eksik:** {last_ev.get('missing', '')}")
                     st.caption(f"💡 **İpucu:** {last_ev.get('better_tip', '')}")
 
-            # Cevap yazma formu (mülakat bitmediyse)
             if st.session_state["mock_active"] and not st.session_state["mock_finished"]:
                 with st.form("mock_answer_form", clear_on_submit=True):
                     cand_ans = st.text_area(
@@ -1174,7 +1165,6 @@ else:
                         else:
                             st.error(turn_res["error"])
 
-        # --- FİNAL MÜLAKAT KARNESİ ---
         if st.session_state.get("mock_finished") and st.session_state.get("mock_report"):
             rep = st.session_state["mock_report"]
             st.divider()
@@ -1203,8 +1193,10 @@ else:
 
             if rep.get("next_prep_step"):
                 st.success(f"**🎯 Bir Sonraki Adım:** {rep['next_prep_step']}")
-               
 
+    # ==========================================================================
+    # İK'CIYA SOR SOHBET ASİSTANI
+    # ==========================================================================
     st.divider()
     st.subheader("💬 İK'cıya Sor (Ön Yazı / LinkedIn / Mülakat Koçu)")
 
