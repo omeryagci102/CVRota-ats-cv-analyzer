@@ -129,20 +129,20 @@ st.markdown(
         max-width: 720px;
         line-height: 1.5;
     }
-         .hero-pills {
+            .hero-pills {
         display: flex;
         flex-wrap: wrap;
-        gap: 14px;
+        gap: 10px;
     }
     .hero-pill {
         background: rgba(15, 23, 42, 0.4);
         border: 1px solid rgba(255, 255, 255, 0.18);
-        padding: 12px 20px;
-        border-radius: 10px;
-        font-size: 1rem;
-        font-weight: 500;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 0.82rem;
         color: #F8FAFC;
     }
+
 
 
 
