@@ -196,7 +196,8 @@ CV METNİ:
 
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
-            temperature=0.3,
+            temperature=0.0,
+            seed=42,
         )
 
         response_text = generate_with_retry(

@@ -10,6 +10,15 @@ import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
 
+@st.cache_data(show_spinner=False, ttl=3600)
+def cached_analyze_cv_with_ai(cv_text: str, job_desc: str, seniority: str):
+    """Aynı CV + iş ilanı + seviye için 1 saat boyunca birebir aynı AI sonucunu döndürür."""
+    return analyze_cv_with_ai(
+        cv_text=cv_text,
+        job_desc=job_desc,
+        seniority=seniority,
+    )
+
 
 def create_ats_radar_chart(rule_result: dict, ai_score: int, has_job_desc: bool):
     """4 temel ATS kriterini 0-100 arasında hesaplayıp Plotly Radar grafiği döndürür."""
@@ -581,7 +590,7 @@ else:
                     with st.spinner(
                         "Yapay zeka CV'nizi kıdemli bir İK yöneticisi gibi inceliyor..."
                     ):
-                        ai_result = analyze_cv_with_ai(
+                        ai_result = cached_analyze_cv_with_ai(
                             cv_text=parsed["text"],
                             job_desc=job_desc,
                             seniority=seniority,
@@ -589,7 +598,7 @@ else:
 
                 if ai_result and ai_result["success"]:
                     ai_score = int(ai_result["data"].get("ai_score", rule_score))
-                    final_score = int((rule_score * 0.4) + (ai_score * 0.6))
+                    final_score = int((rule_score * 0.70) + (ai_score * 0.30))
                     verdict = ai_result["data"].get("verdict", "Riskli")
                 else:
                     final_score = rule_score
