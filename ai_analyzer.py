@@ -134,69 +134,66 @@ def analyze_cv_with_ai(
         )
 
         prompt = f"""
-Sen 15+ yıl deneyimli kıdemli bir İK Yöneticisi (Talent Acquisition Lead) ve kurumsal ATS danışmanısın.
-Aşağıdaki CV metnini, varsa hedef iş ilanını ve adayın deneyim seviyesini incele.
-Değerlendirmeni tamamen dürüst, yapıcı, somut ve bir İK uzmanının gerçek eleme refleksleriyle yap.
+Sen 15+ yıl deneyimli kıdemli bir İK Direktörü ve ATS (Aday Takip Sistemi) uzmanısın.
+Aşağıdaki CV'yi hedef deneyim seviyesine ({seniority}) göre adil, gerçekçi ve yapıcı şekilde değerlendir.
+{f'HEDEF İŞ İLANI:{chr(10)}{job_desc}' if job_desc and job_desc.strip() else 'Hedef iş ilanı verilmedi; genel sektör standartlarına göre değerlendir.'}
 
-ADAYIN HEDEF DENEYİM SEVİYESİ: {seniority}
-
-Değerlendirme kuralları:
-1. İlk 6 Saniye Testi: Bir İK uzmanı CV'ye baktığı ilk 6 saniyede ne hisseder? Net ve açık yaz.
-2. Kırmızı Bayraklar: Varsa açıklanmamış boşluklar, görev tanımı gibi yazılmış pasif cümleler, abartılı/desteksiz iddialar, iletişim veya format sorunlarını belirt. Yoksa "Belirgin bir kırmızı bayrak tespit edilmedi." şeklinde tek maddelik olumlu not düş.
-3. Alt Kırılım Puanları: Adayın seviyesine ({seniority}) göre adil puanla. Stajyerden 5 yıllık liderlik bekleme.
-4. Mülakat Soruları: CV'deki dikkat çeken veya belirsiz noktalardan 3 adet gerçekçi mülakat sorusu çıkar ve neden sorulduğunu açıkla.
-5. Anahtar Kelime Köprüsü: Eksik kritik kelimeleri CV'de nereye ve nasıl ekleyeceğini somut örnek cümlelerle göster.
-
-Yanıtını SADECE geçerli bir JSON objesi olarak döndür. Başka hiçbir açıklama veya markdown ekleme.
-
-JSON şeması tam olarak şöyle olmalı:
+Yanıtını SADECE aşağıdaki JSON şemasına birebir uyan geçerli bir JSON olarak döndür:
 {{
-  "ai_score": 0 ile 100 arasında tam sayı,
+  "ai_score": 0 ile 100 arası tam sayı,
   "verdict": "Geçer" veya "Riskli" veya "Geçmez",
-  "first_impression_6sec": "Bir İK'cının ilk 6 saniyede aklından geçen dürüst ve net değerlendirme (2 cümle)",
-  "summary": "2-3 cümlelik net ve yapıcı genel değerlendirme",
-  "category_scores": {{
-    "role_fit": 0 ile 100 arasında tam sayı,
-    "impact_metrics": 0 ile 100 arasında tam sayı,
-    "ats_readability": 0 ile 100 arasında tam sayı,
-    "clarity_structure": 0 ile 100 arasında tam sayı
-  }},
-  "red_flags": [
-    "Varsa tespit edilen risk veya kırmızı bayrak 1",
-    "Varsa tespit edilen risk veya kırmızı bayrak 2"
+  "first_impression_6sec": "Bir İK'cının CV'ye ilk 6 saniyede baktığında hissettiği net izlenim (2 cümle)",
+  "summary": "Genel değerlendirme özeti (2-3 cümle)",
+  "rewritten_summary": "Adayın CV'sinin en üstüne doğrudan kopyalayıp yapıştırabileceği, ATS uyumlu, güçlü 2-3 cümlelik hazır yeni profesyonel özet",
+  "strengths": [
+    "CV'nin en güçlü 1. yönü (neden etkili olduğuyla)",
+    "CV'nin en güçlü 2. yönü",
+    "CV'nin en güçlü 3. yönü"
   ],
-  "missing_skills": ["Eksik kritik yetkinlik 1", "Eksik kritik yetkinlik 2", "Eksik kritik yetkinlik 3"],
+  "role_matches": [
+    {{"role": "En uygun 1. pozisyon", "match_percent": 85, "reason": "Kısa gerekçe"}},
+    {{"role": "En uygun 2. pozisyon", "match_percent": 76, "reason": "Kısa gerekçe"}},
+    {{"role": "En uygun 3. pozisyon", "match_percent": 68, "reason": "Kısa gerekçe"}}
+  ],
+  "category_scores": {{
+    "role_fit": 0-100,
+    "impact_metrics": 0-100,
+    "ats_readability": 0-100,
+    "clarity_structure": 0-100
+  }},
+  "red_flags": ["Dikkat çeken risk veya kırmızı bayrak 1", "Risk 2"],
+  "missing_skills": ["Eksik kritik yetkinlik 1", "Eksik 2"],
   "keyword_bridge": [
     {{
-      "keyword": "Eksik anahtar kelime veya yetkinlik",
-      "where_to_add": "CV'de eklenecek bölüm (Örn: Projeler / Deneyim / Özet)",
-      "example_sentence": "CV'ye doğrudan eklenebilecek doğal örnek cümle"
+      "keyword": "eksik anahtar kelime",
+      "where_to_add": "Hangi bölüme eklenmeli (ör: Projeler / Yetkinlikler)",
+      "example_sentence": "Adayın CV'sine doğrudan ekleyebileceği gerçekçi örnek cümle"
     }}
   ],
   "bullet_improvements": [
     {{
-      "original": "CV'deki zayıf veya genel bir cümle",
-      "improved": "Aksiyon Fiili + Görev + Sayısal Sonuç formatında güçlendirilmiş hali",
-      "reason": "Neden daha güçlü olduğu (1 kısa cümle)"
+      "original": "CV'deki zayıf/pasif cümle",
+      "improved": "STAR formatında (Aksiyon + Yöntem + Sayısal Sonuç) güçlendirilmiş yeni cümle",
+      "reason": "Neden daha etkili olduğu"
     }}
   ],
   "interview_questions": [
     {{
-      "question": "Mülakatta sorulması muhtemel gerçekçi soru",
-      "why_asked": "İK'cının bu soruyla neyi ölçmek istediği (1 kısa cümle)"
+      "question": "Bu CV'ye göre mülakatta sorulması muhtemel teknik veya davranışsal soru",
+      "why_asked": "İK'cının bu soruyla neyi ölçmek istediği"
     }}
   ],
   "action_plan": [
-    "Acil yapılması gereken 1. iyileştirme",
-    "Acil yapılması gereken 2. iyileştirme",
-    "Acil yapılması gereken 3. iyileştirme"
+    "[Kritik - Yüksek Etki] Yapılması gereken 1. adım",
+    "[Orta - Hızlı Kazanım] Yapılması gereken 2. adım",
+    "[İyileştirme - Bonus] Yapılması gereken 3. adım"
   ]
 }}
 
 CV METNİ:
 {cv_text}
-{job_context}
 """
+
 
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -357,132 +354,4 @@ MEVCUT CV METNİ:
         return {
             "success": False,
             "error": f"CV taslağı oluşturulurken hata oluştu: {str(e)}",
-        }
-def extract_cv_to_template_json(
-    cv_text: str,
-    job_desc: str = "",
-    seniority: str = "Genel / Belirtilmedi",
-    ai_data: dict = None,
-) -> dict:
-    """
-    CV metnini ve analiz notlarını okuyarak, şablonlu canlı CV editörüne
-    doğrudan doldurulabilecek yapısal bir JSON objesi döndürür.
-    """
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
-        return {"success": False, "error": "GEMINI_API_KEY bulunamadı."}
-
-    try:
-        client = genai.Client(api_key=api_key)
-
-        ai_notes = ""
-        if ai_data and isinstance(ai_data, dict):
-            missing = ", ".join(ai_data.get("missing_skills", []))
-            improvements = json.dumps(
-                ai_data.get("bullet_improvements", []), ensure_ascii=False
-            )
-            ai_notes = (
-                f"\nANALİZDE TESPİT EDİLEN EKSİK YETKİNLİKLER: {missing}"
-                f"\nGÜÇLENDİRME ÖNERİLERİ: {improvements}"
-            )
-
-        job_context = (
-            f"\nHEDEF İŞ İLANI:\n{job_desc}"
-            if job_desc and job_desc.strip()
-            else ""
-        )
-
-        prompt = f"""
-Sen kıdemli bir İK yöneticisi ve profesyonel CV editörüsün.
-Aşağıdaki CV metnini oku, gerçek bilgileri (isim, iletişim, tarih, şirket, okul) ASLA uydurmadan
-zayıf cümleleri aksiyon odaklı güçlendirerek tam olarak aşağıdaki JSON şemasına dönüştür.
-Bilgi yoksa o alanı boş string "" veya boş liste [] bırak.
-Yanıtını SADECE geçerli JSON olarak döndür.
-
-JSON ŞEMASI:
-{{
-  "full_name": "Ad Soyad",
-  "title": "Hedef Unvan / Pozisyon (ör: Yönetim Bilişim Sistemleri Öğrencisi / Veri Analisti)",
-  "email": "e-posta",
-  "phone": "telefon",
-  "location": "Şehir, Ülke",
-  "linkedin": "linkedin.com/in/...",
-  "github": "github.com/...",
-  "summary": "2-3 cümlelik güçlü, ATS uyumlu profesyonel özet",
-  "skills": "Python, SQL, Excel, Veri Analizi, ...",
-  "experience": [
-    {{
-      "role": "Pozisyon / Rol",
-      "company": "Şirket / Kurum",
-      "dates": "Tarih Aralığı",
-      "bullets": "Her satıra bir madde olacak şekilde güçlendirilmiş açıklamalar"
-    }}
-  ],
-  "education": [
-    {{
-      "degree": "Bölüm / Derece",
-      "school": "Üniversite / Okul",
-      "dates": "Tarih Aralığı",
-      "details": "Varsa ortalama veya kısa not"
-    }}
-  ],
-  "projects": [
-    {{
-      "name": "Proje Adı",
-      "tech": "Kullanılan Teknolojiler",
-      "description": "Kısa ve etki odaklı proje açıklaması"
-    }}
-  ],
-  "certificates": "Her satıra bir sertifika veya eğitim"
-}}
-
-HEDEF SEVİYE: {seniority}
-{job_context}
-{ai_notes}
-
-CV METNİ:
-{cv_text}
-"""
-
-        config = types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.3,
-        )
-
-        raw_text = generate_with_retry(
-            client=client,
-            contents=prompt,
-            config=config,
-            model="gemini-3.5-flash-lite",
-        )
-        data = _safe_parse_json(raw_text)
-
-        # Eksik alanlara karşı güvenli varsayılanlar
-        template = {
-            "full_name": str(data.get("full_name") or ""),
-            "title": str(data.get("title") or ""),
-            "email": str(data.get("email") or ""),
-            "phone": str(data.get("phone") or ""),
-            "location": str(data.get("location") or ""),
-            "linkedin": str(data.get("linkedin") or ""),
-            "github": str(data.get("github") or ""),
-            "summary": str(data.get("summary") or ""),
-            "skills": str(data.get("skills") or ""),
-            "experience": data.get("experience")
-            if isinstance(data.get("experience"), list)
-            else [],
-            "education": data.get("education")
-            if isinstance(data.get("education"), list)
-            else [],
-            "projects": data.get("projects")
-            if isinstance(data.get("projects"), list)
-            else [],
-            "certificates": str(data.get("certificates") or ""),
-        }
-        return {"success": True, "template": template}
-
-    except Exception as e:
-        return {
-            "success": False,
-            "error": f"CV şablona aktarılırken hata oluştu: {str(e)}",
         }

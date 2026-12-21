@@ -766,6 +766,55 @@ else:
                             unsafe_allow_html=True,
                         )
 
+                # --- YENİ: ÖLÇÜLEBİLİR ETKİ, AKSİYON FİİLLERİ & KLİŞELER ---
+                impact = rule_result.get("impact", {})
+                if impact:
+                    st.markdown("#### 📈 Etki, Aksiyon Fiilleri & İfade Kalitesi")
+                    ic1, ic2, ic3 = st.columns(3)
+                    ic1.metric(
+                        "Sayısal Metrik",
+                        f"{impact.get('metric_count', 0)} adet",
+                    )
+                    ic2.metric(
+                        "Aksiyon Fiili",
+                        f"{impact.get('action_verb_count', 0)} adet",
+                    )
+                    ic3.metric(
+                        "Zayıf / Klişe İfade",
+                        f"{len(impact.get('weak_phrases', []))} adet",
+                    )
+
+                    if impact.get("action_verbs"):
+                        st.markdown("**Tespit Edilen Güçlü Aksiyon Fiilleri:**")
+                        st.markdown(
+                            render_keyword_badges(
+                                impact["action_verbs"], "matched"
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.info(
+                            "CV'nizde 'geliştirdim, tasarladım, analiz ettim, "
+                            "otomatize ettim' gibi güçlü aksiyon fiilleri "
+                            "kullanmak etkinizi artırır."
+                        )
+
+                    if impact.get("weak_phrases"):
+                        st.markdown(
+                            "**Kaçınılması Önerilen Zayıf / Klişe İfadeler:**"
+                        )
+                        st.markdown(
+                            render_keyword_badges(
+                                impact["weak_phrases"], "missing"
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.success(
+                            "Harika! CV'nizde pasif veya kanıtsız klişe ifade "
+                            "tespit edilmedi."
+                        )
+
             with tab2:
                 if not saved_use_ai:
                     st.info("Yapay zeka analizi seçeneği kapalı.")
@@ -782,6 +831,40 @@ else:
 
                     st.markdown("#### Genel Değerlendirme")
                     st.write(data.get("summary", ""))
+
+                    # --- YENİ: KOPYALANABİLİR HAZIR YENİ ÖZET ---
+                    rewritten_sum = data.get("rewritten_summary")
+                    if rewritten_sum:
+                        st.markdown(
+                            "#### ✍️ CV'nize Ekleyebileceğiniz Hazır Güçlü Özet"
+                        )
+                        st.caption(
+                            "Sağ üstteki kopyalama simgesiyle doğrudan alıp "
+                            "CV'nizin en üstüne yapıştırabilirsiniz:"
+                        )
+                        st.code(rewritten_sum, language=None)
+
+                    # --- YENİ: GÜÇLÜ YÖNLER ---
+                    strengths = data.get("strengths", [])
+                    if isinstance(strengths, list) and strengths:
+                        st.markdown("#### 🌟 Öne Çıkan Güçlü Yönleriniz")
+                        for s_item in strengths:
+                            st.success(f"✓ {s_item}")
+
+                    # --- YENİ: UYGUN 3 ROL TAHMİNİ ---
+                    role_matches = data.get("role_matches", [])
+                    if isinstance(role_matches, list) and role_matches:
+                        st.markdown("#### 🎯 CV'nize En Uygun 3 Pozisyon")
+                        r_cols = st.columns(min(3, len(role_matches)))
+                        for idx, rm in enumerate(role_matches[:3]):
+                            with r_cols[idx]:
+                                with st.container(border=True):
+                                    st.markdown(f"**{rm.get('role', '')}**")
+                                    pct = int(rm.get("match_percent", 0))
+                                    st.progress(max(0, min(100, pct)) / 100)
+                                    st.caption(
+                                        f"**%{pct} uyum** — {rm.get('reason', '')}"
+                                    )
 
                     cat_scores = data.get("category_scores", {})
                     if isinstance(cat_scores, dict) and cat_scores:

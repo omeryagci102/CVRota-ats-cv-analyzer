@@ -1,181 +1,156 @@
 import re
 
-# Türkçe ve İngilizce sık kullanılan standart CV başlıkları
-STANDARD_SECTIONS = {
-    "Eğitim": ["eğitim", "egitim", "education", "öğrenim", "ogrenim", "akademik", "academic"],
-    "Deneyim": [
-        "deneyim",
-        "iş deneyimi",
-        "is deneyimi",
-        "tecrübe",
-        "tecrube",
-        "experience",
-        "staj",
-        "internship",
-        "work history",
-    ],
-    "Yetkinlikler": [
-        "yetkinlik",
-        "beceri",
-        "yetenek",
-        "skills",
-        "teknik beceri",
-        "technologies",
-        "araçlar",
-        "yetkinlikler",
-    ],
-    "Projeler": ["proje", "projects", "portföy", "portfolio"],
-    "Sertifikalar": [
-        "sertifika",
-        "certificates",
-        "certifications",
-        "eğitimler",
-        "kurslar",
-        "courses",
-    ],
+# Türkçe ve İngilizce sık kullanılan standart bölüm başlıkları
+SECTION_PATTERNS = {
+    "Özet / Hakkımda": r"\b(özet|hakkımda|profil|summary|about|objective|kariyer hedefi)\b",
+    "Deneyim": r"\b(deneyim|iş deneyimi|tecrübe|staj|experience|work history|employment)\b",
+    "Eğitim": r"\b(eğitim|öğrenim|education|academic)\b",
+    "Yetkinlikler / Beceriler": r"\b(yetkinlik|beceri|yetenek|teknik|skills|technologies|tools)\b",
+    "Projeler": r"\b(proje|projects|portfolio|portfolyo)\b",
+    "Sertifikalar / Kurslar": r"\b(sertifika|kurs|eğitimler|certificates|certifications|courses)\b",
 }
 
-# Eşleşme hesabında yok sayılacak yaygın Türkçe/İngilizce bağlaçlar
+# Güçlü aksiyon fiilleri (TR + EN)
+STRONG_ACTION_VERBS = [
+    "geliştirdim", "tasarladım", "oluşturdum", "analiz ettim", "otomatize ettim",
+    "artırdım", "azalttım", "yönettim", "liderlik ettim", "optimize ettim",
+    "kurdum", "yayınladım", "raporladım", "iyileştirdim", "gerçekleştirdim",
+    "developed", "designed", "built", "created", "analyzed", "automated",
+    "increased", "reduced", "improved", "managed", "led", "optimized",
+    "implemented", "launched", "delivered", "achieved",
+]
+
+# Zayıf / pasif ifadeler ve kanıtsız klişeler (TR + EN)
+WEAK_AND_CLICHE_PHRASES = [
+    "yardımcı oldum", "görev aldım", "sorumluydum", "çalıştım", "destek verdim",
+    "takım oyuncusu", "dinamik", "iletişimi güçlü", "sorumluluk sahibi",
+    "detaycı", "hızlı öğrenen", "stres altında çalışabilen",
+    "responsible for", "assisted with", "helped with", "team player",
+    "hard working", "hardworking", "fast learner", "detail oriented",
+]
+
+# Anahtar kelime çıkarımında elenecek genel bağlaç / dolgu kelimeler
 STOP_WORDS = {
-    "ve", "ile", "için", "bir", "bu", "da", "de", "gibi", "olarak", "en",
-    "çok", "veya", "olan", "the", "and", "for", "with", "that", "this",
-    "from", "are", "was", "were", "have", "has", "will", "your", "you",
-    "in", "on", "at", "to", "of", "a", "an", "is", "be", "as", "by", "or",
+    "ve", "ile", "bir", "için", "olan", "olarak", "gibi", "daha", "çok", "en",
+    "bu", "şu", "o", "da", "de", "mi", "mu", "ne", "ya", "veya", "ancak",
+    "fakat", "ama", "hem", "her", "tüm", "bütün", "kendi", "yıl", "ay", "gün",
+    "iş", "çalışma", "ekip", "takım", "konusunda", "sahip", "tercihen",
+    "derecede", "bilgisi", "deneyimi", "the", "and", "for", "with", "that",
+    "this", "from", "have", "will", "your", "are", "you", "our", "all",
+    "not", "but", "can", "who", "has", "been", "more", "about", "into",
 }
 
 
-def _turkish_lower(text: str) -> str:
-    """Türkçe büyük I ve İ harflerini doğru şekilde küçültür."""
-    return text.replace("İ", "i").replace("I", "ı").lower()
+def _extract_keywords(text: str) -> list:
+    """İş ilanından anlamlı teknik ve rol bazlı anahtar kelimeleri ayıklar."""
+    words = re.findall(r"[a-zA-ZçğıöşüÇĞİÖŞÜ0-9+#.-]{3,}", text.lower())
+    freq = {}
+    for w in words:
+        w_clean = w.strip(".,;:!?()-'\"")
+        if len(w_clean) >= 3 and w_clean not in STOP_WORDS and not w_clean.isdigit():
+            freq[w_clean] = freq.get(w_clean, 0) + 1
+    # En sık geçen ilk 20 kelimeyi döndür
+    sorted_words = sorted(freq.items(), key=lambda x: x[1], reverse=True)
+    return [w for w, _ in sorted_words[:20]]
 
 
-def _detect_phone(text: str) -> bool:
-    """PDF'lerdeki görünmez boşluklar ve farklı yazım formatlarına rağmen telefon numarasını yakalar."""
-    if not text:
-        return False
+def run_rule_checks(cv_text: str, page_count: int = 1, job_desc: str = "") -> dict:
+    """
+    CV metni üzerinde gelişmiş kural tabanlı ATS kontrollerini çalıştırır.
+    """
+    text_lower = (cv_text or "").lower()
+    words = text_lower.split()
+    word_count = len(words)
 
-    # Görünmez/kırılmaz boşlukları (\u00a0, \u200b vb.) normal boşluğa çevir
-    cleaned = re.sub(r"[\u00a0\u200b\u202f\t]+", " ", text)
+    # 1. İletişim Bilgileri Kontrolü
+    has_email = bool(re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", cv_text))
+    has_phone = bool(re.search(r"(\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{2,4}[\s.-]?\d{2,4}", cv_text))
+    has_linkedin = "linkedin" in text_lower
+    has_github = "github" in text_lower
 
-    # 1. Hızlı Regex kontrolü (ülke kodu, parantez, tire, nokta, slash, boşluk destekli)
-    pattern = r"(?:\+|00)?\d{1,3}?[\s\-\.\(\)/]*(?:\(?0?5\d{2}\)?[\s\-\.\)/]*\d{3}[\s\-\.\)/]*\d{2}[\s\-\.\)/]*\d{2})"
-    if re.search(pattern, cleaned):
-        return True
+    contact_score = (
+        (8 if has_email else 0)
+        + (7 if has_phone else 0)
+        + (5 if has_linkedin else 0)
+        + (3 if has_github else 0)
+    )  # Maks: 23
 
-    # 2. Daha esnek aday taraması: rakam, boşluk ve ayraçlardan oluşan blokları çıkarıp sadece rakam sayısına bak
-    candidates = re.findall(r"(?:\+|00)?[\d][\d\s\-\.\(\)/]{8,20}\d", cleaned)
-    for cand in candidates:
-        # Tarih aralıklarını (ör: 2020 - 2024) veya tekil yılları ele
-        if re.fullmatch(r"\d{4}\s*[-–/]\s*\d{4}", cand.strip()):
-            continue
+    # 2. Biçim ve Uzunluk Kontrolü
+    length_ok = 150 <= word_count <= 950
+    pages_ok = 1 <= page_count <= 2
+    format_score = (8 if length_ok else 3) + (7 if pages_ok else 2)  # Maks: 15
 
-        digits = re.sub(r"\D", "", cand)
-
-        # Türkiye cep/sabit hat: 5xxxxxxxxx (10), 05xxxxxxxxx (11), 905xxxxxxxxx (12), 00905xxxxxxxxx (14)
-        if re.fullmatch(r"(?:00)?90[2345]\d{9}", digits):
-            return True
-        if re.fullmatch(r"0[2345]\d{9}", digits):
-            return True
-        if re.fullmatch(r"5\d{9}", digits):
-            return True
-        # Genel uluslararası numara (10-15 hane, başında + varsa)
-        if cand.strip().startswith("+") and 10 <= len(digits) <= 15:
-            return True
-
-    return False
-
-
-def run_rule_checks(cv_text: str, page_count: int, job_desc: str = "") -> dict:
-    cv_text = cv_text or ""
-    # PDF kaynaklı görünmez boşlukları temizle
-    normalized_text = re.sub(r"[\u00a0\u200b\u202f]+", " ", cv_text)
-    text_lower = _turkish_lower(normalized_text)
-    word_count = len(normalized_text.split())
-
-    # 1. İletişim Bilgileri
-    has_email = bool(
-        re.search(
-            r"[a-zA-Z0-9._%+-]+\s*@\s*[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
-            normalized_text,
-        )
-    )
-    has_phone = _detect_phone(normalized_text)
-    has_linkedin = bool(re.search(r"linkedin\.com", text_lower))
-    has_github = bool(re.search(r"github\.com", text_lower))
-
-    # 2. Standart Bölüm Başlıkları Kontrolü
+    # 3. Standart Bölüm Başlıkları
     found_sections = []
     missing_sections = []
-    for section_name, keywords in STANDARD_SECTIONS.items():
-        if any(kw in text_lower for kw in keywords):
+    for section_name, pattern in SECTION_PATTERNS.items():
+        if re.search(pattern, text_lower):
             found_sections.append(section_name)
         else:
             missing_sections.append(section_name)
 
-    # 3. Uzunluk / Sayfa Kontrolü
-    length_ok = 150 <= word_count <= 950
-    pages_ok = page_count <= 2
+    section_score = int((len(found_sections) / len(SECTION_PATTERNS)) * 22)  # Maks: 22
 
-    # 4. İş İlanı ile Basit Anahtar Kelime Eşleşmesi
-    matched_keywords = []
-    missing_keywords = []
-    keyword_match_rate = 0
-
-    if job_desc and job_desc.strip():
-        job_lower = _turkish_lower(job_desc)
-        job_words = set(
-            re.findall(r"\b[a-zA-ZçğıöşüÇĞİÖŞÜ0-9+#]{3,}\b", job_lower)
-        )
-        job_keywords = {w for w in job_words if w not in STOP_WORDS}
-
-        cv_words = set(
-            re.findall(r"\b[a-zA-ZçğıöşüÇĞİÖŞÜ0-9+#]{2,}\b", text_lower)
-        )
-
-        if job_keywords:
-            matched_keywords = sorted(list(job_keywords.intersection(cv_words)))
-            missing_keywords = sorted(list(job_keywords.difference(cv_words)))
-            keyword_match_rate = int(
-                (len(matched_keywords) / len(job_keywords)) * 100
-            )
-
-    # 5. Kural Tabanlı Puan Hesabı (0 - 100)
-    score = 0
-    if has_email:
-        score += 10
-    if has_phone:
-        score += 10
-    if has_linkedin:
-        score += 10
-    if has_github:
-        score += 5
-    if length_ok:
-        score += 10
-    if pages_ok:
-        score += 10
-
-    # Bölüm puanı (en fazla 20 puan)
-    score += min(20, len(found_sections) * 5)
-
-    # İş ilanı girildiyse anahtar kelime uyumu (25 puan)
-    if job_desc and job_desc.strip():
-        score += int(keyword_match_rate * 0.25)
+    # 4. Ölçülebilir Etki (Sayı / Metrik) Taraması
+    metric_matches = re.findall(
+        r"(%\s?\d+|\d+\s?%|\d+\s?(?:tl|usd|eur|\$|€|k|m|kat|x)\b|\b\d+\+\b)",
+        text_lower,
+    )
+    metric_count = len(metric_matches)
+    if metric_count >= 5:
+        metric_score = 10
+    elif metric_count >= 2:
+        metric_score = 7
+    elif metric_count == 1:
+        metric_score = 4
     else:
-        score = int((score / 75) * 100)
+        metric_score = 0
 
-    score = min(100, score)
+    # 5. Güçlü Aksiyon Fiilleri Taraması
+    found_verbs = sorted(set(v for v in STRONG_ACTION_VERBS if v in text_lower))
+    verb_count = len(found_verbs)
+    if verb_count >= 5:
+        verb_score = 10
+    elif verb_count >= 3:
+        verb_score = 7
+    elif verb_count >= 1:
+        verb_score = 4
+    else:
+        verb_score = 0
+
+    # 6. Zayıf / Pasif İfadeler & Klişeler Taraması
+    found_weak = sorted(set(p for p in WEAK_AND_CLICHE_PHRASES if p in text_lower))
+    weak_penalty = min(8, len(found_weak) * 2)
+
+    # 7. İş İlanı Anahtar Kelime Eşleşmesi (Maks: 20)
+    matched_kw = []
+    missing_kw = []
+    match_rate = 0
+    if job_desc and job_desc.strip():
+        target_keywords = _extract_keywords(job_desc)
+        for kw in target_keywords:
+            if kw in text_lower:
+                matched_kw.append(kw)
+            else:
+                missing_kw.append(kw)
+        if target_keywords:
+            match_rate = int((len(matched_kw) / len(target_keywords)) * 100)
+        keyword_score = int((match_rate / 100) * 20)
+    else:
+        # İş ilanı verilmediyse diğer puanlardan oranlayarak adil puan ver
+        base_ratio = (contact_score + format_score + section_score + metric_score + verb_score) / 80
+        keyword_score = int(base_ratio * 20)
+
+    total_score = contact_score + format_score + section_score + metric_score + verb_score + keyword_score - weak_penalty
+    total_score = max(0, min(100, int(total_score)))
 
     return {
-        "score": score,
+        "score": total_score,
         "contact": {
             "email": has_email,
             "phone": has_phone,
             "linkedin": has_linkedin,
             "github": has_github,
-        },
-        "sections": {
-            "found": found_sections,
-            "missing": missing_sections,
         },
         "format": {
             "word_count": word_count,
@@ -183,9 +158,20 @@ def run_rule_checks(cv_text: str, page_count: int, job_desc: str = "") -> dict:
             "page_count": page_count,
             "pages_ok": pages_ok,
         },
+        "sections": {
+            "found": found_sections,
+            "missing": missing_sections,
+        },
         "keywords": {
-            "match_rate": keyword_match_rate,
-            "matched": matched_keywords[:15],
-            "missing": missing_keywords[:15],
+            "matched": matched_kw,
+            "missing": missing_kw,
+            "match_rate": match_rate,
+        },
+        "impact": {
+            "metric_count": metric_count,
+            "metric_samples": metric_matches[:6],
+            "action_verbs": found_verbs[:8],
+            "action_verb_count": verb_count,
+            "weak_phrases": found_weak,
         },
     }
