@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 from dotenv import load_dotenv
 from google import genai
@@ -11,6 +12,7 @@ load_dotenv()
 def generate_with_retry(
     client, contents, config, model="gemini-3.5-flash-lite", retries=3
 ):
+    """503 (yoğunluk) ve 429 (rate limit) hatalarında artan bekleme ile yeniden dener."""
     for attempt in range(retries):
         try:
             response = client.models.generate_content(
@@ -18,12 +20,89 @@ def generate_with_retry(
                 contents=contents,
                 config=config,
             )
-            return response.text
+            return response.text or ""
         except errors.APIError as e:
-            if e.code == 503 and attempt < retries - 1:
-                time.sleep(2)
+            if e.code in (429, 503) and attempt < retries - 1:
+                time.sleep(2 * (attempt + 1))  # 2s, 4s...
                 continue
             raise e
+
+
+def _safe_parse_json(raw_text: str) -> dict:
+    """Markdown kod bloklarını ve gereksiz metinleri temizleyip güvenli JSON parse eder."""
+    if not raw_text:
+        raise ValueError("Yapay zeka boş yanıt döndürdü.")
+
+    cleaned = raw_text.strip()
+    # Başındaki ve sonundaki ```json ... ``` bloklarını temizle
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        # Eğer metnin içinde başka yazı varsa ilk { ... } bloğunu ayıkla
+        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if match:
+            return json.loads(match.group(0))
+        raise
+
+
+def _normalize_ai_data(data: dict) -> dict:
+    """Eksik veya yanlış tipte gelen JSON alanlarını arayüz ve PDF için güvenli hale getirir."""
+    if not isinstance(data, dict):
+        data = {}
+
+    def _to_list(val):
+        if isinstance(val, list):
+            return val
+        if isinstance(val, str) and val.strip():
+            return [val.strip()]
+        return []
+
+    def _to_score(val, default=50):
+        try:
+            num = int(float(val))
+            return max(0, min(100, num))
+        except (TypeError, ValueError):
+            return default
+
+    raw_cats = data.get("category_scores")
+    if not isinstance(raw_cats, dict):
+        raw_cats = {}
+
+    return {
+        "ai_score": _to_score(data.get("ai_score"), 50),
+        "verdict": str(data.get("verdict") or "Riskli"),
+        "first_impression_6sec": str(data.get("first_impression_6sec") or ""),
+        "summary": str(data.get("summary") or ""),
+        "category_scores": {
+            "role_fit": _to_score(raw_cats.get("role_fit"), 50),
+            "impact_metrics": _to_score(raw_cats.get("impact_metrics"), 50),
+            "ats_readability": _to_score(raw_cats.get("ats_readability"), 50),
+            "clarity_structure": _to_score(
+                raw_cats.get("clarity_structure"), 50
+            ),
+        },
+        "red_flags": _to_list(data.get("red_flags")),
+        "missing_skills": _to_list(data.get("missing_skills")),
+        "keyword_bridge": [
+            item
+            for item in _to_list(data.get("keyword_bridge"))
+            if isinstance(item, dict)
+        ],
+        "bullet_improvements": [
+            item
+            for item in _to_list(data.get("bullet_improvements"))
+            if isinstance(item, dict)
+        ],
+        "interview_questions": [
+            item
+            for item in _to_list(data.get("interview_questions"))
+            if isinstance(item, dict)
+        ],
+        "action_plan": _to_list(data.get("action_plan")),
+    }
 
 
 def analyze_cv_with_ai(
@@ -36,8 +115,8 @@ def analyze_cv_with_ai(
         return {
             "success": False,
             "error": (
-                "GEMINI_API_KEY bulunamadı. Lütfen .env dosyanıza geçerli bir"
-                " Gemini API anahtarı ekleyin."
+                "GEMINI_API_KEY bulunamadı. Lütfen .env veya Streamlit Secrets"
+                " dosyanıza geçerli bir Gemini API anahtarı ekleyin."
             ),
         }
 
@@ -46,7 +125,7 @@ def analyze_cv_with_ai(
 
         job_context = (
             f"\n\nHEDEF İŞ İLANI:\n{job_desc}"
-            if job_desc.strip()
+            if job_desc and job_desc.strip()
             else (
                 "\n\n(Hedef iş ilanı verilmedi; genel bir Yönetim Bilişim"
                 " Sistemleri / Yazılım / Veri pozisyonu standartlarına göre"
@@ -131,7 +210,8 @@ CV METNİ:
             model="gemini-3.5-flash-lite",
         )
 
-        data = json.loads(response_text)
+        raw_data = _safe_parse_json(response_text)
+        data = _normalize_ai_data(raw_data)
         return {"success": True, "data": data}
 
     except Exception as e:
@@ -139,6 +219,8 @@ CV METNİ:
             "success": False,
             "error": f"Yapay zeka analizi sırasında hata oluştu: {str(e)}",
         }
+
+
 def ask_hr_assistant(
     cv_text: str,
     job_desc: str,
@@ -157,13 +239,13 @@ def ask_hr_assistant(
         client = genai.Client(api_key=api_key)
 
         history_text = ""
-        for msg in chat_history[-6:]:
-            role = "Aday" if msg["role"] == "user" else "İK Uzmanı"
-            history_text += f"{role}: {msg['content']}\n"
+        for msg in (chat_history or [])[-6:]:
+            role = "Aday" if msg.get("role") == "user" else "İK Uzmanı"
+            history_text += f"{role}: {msg.get('content', '')}\n"
 
         job_context = (
             f"\nHEDEF İŞ İLANI:\n{job_desc}"
-            if job_desc.strip()
+            if job_desc and job_desc.strip()
             else "\n(Hedef iş ilanı verilmedi.)"
         )
 
