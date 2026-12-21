@@ -1,5 +1,95 @@
 import re
 from fpdf import FPDF
+import difflib
+
+
+def generate_diff_cv_pdf(original_text: str, edited_text: str) -> bytes:
+    """
+    Orijinal CV metni ile düzenlenmiş CV metnini karşılaştırır;
+    aynı kalan kısımları koyu renkte, yeni eklenen veya değişen satırları
+    ise KIRMIZI renkte gösteren bir PDF üretir.
+    """
+    pdf = FPDF()
+    pdf.set_left_margin(15)
+    pdf.set_right_margin(15)
+    pdf.set_top_margin(14)
+    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf.add_page()
+
+    # Üst Bilgi Notu
+    pdf.set_text_color(15, 23, 42)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_x(15)
+    pdf.cell(
+        pdf.epw,
+        7,
+        clean_text("ATS CV Degisiklik Raporu (Track Changes)"),
+        ln=True,
+    )
+    pdf.set_text_color(185, 28, 28)  # Kırmızı
+    pdf.set_font("Helvetica", "I", 9.5)
+    pdf.set_x(15)
+    pdf.multi_cell(
+        pdf.epw,
+        5,
+        clean_text(
+            "Not: Kirmizi renkli satirlar yapay zeka veya tarafinizca yeni eklenen / "
+            "guclendirilen kisimlari gosterir."
+        ),
+    )
+    pdf.ln(3)
+
+    orig_lines = [l.strip() for l in (original_text or "").splitlines() if l.strip()]
+    new_lines = (edited_text or "").splitlines()
+
+    # Orijinal satırları hızlı karşılaştırma için set haline getir
+    orig_set = set(clean_text(l).lower() for l in orig_lines)
+
+    for raw_line in new_lines:
+        line = raw_line.strip()
+        if not line:
+            pdf.ln(2.5)
+            continue
+
+        cleaned = clean_text(line)
+        # Markdown işaretlerini temizleyip orijinalde birebir var mı kontrol et
+        plain_check = cleaned.lstrip("#-* ").strip().lower()
+        is_changed = plain_check not in orig_set and not any(
+            difflib.SequenceMatcher(None, plain_check, o).ratio() > 0.90
+            for o in orig_set
+        )
+
+        # Renk seçimi: Değiştiyse Kırmızı, aynıysa Koyu Gri/Lacivert
+        if is_changed:
+            pdf.set_text_color(220, 38, 38)  # Canlı Kırmızı
+        else:
+            pdf.set_text_color(30, 41, 59)  # Normal Koyu Renk
+
+        if line.startswith("# "):
+            pdf.set_font("Helvetica", "B", 16)
+            pdf.set_x(15)
+            pdf.multi_cell(pdf.epw, 8, clean_text(line[2:].strip()))
+            pdf.ln(1)
+        elif line.startswith("## "):
+            pdf.ln(2)
+            pdf.set_font("Helvetica", "B", 11.5)
+            pdf.set_x(15)
+            pdf.cell(pdf.epw, 6, clean_text(line[3:].strip().upper()), ln=True)
+            y = pdf.get_y()
+            pdf.set_draw_color(148, 163, 184)
+            pdf.line(15, y, 195, y)
+            pdf.ln(2)
+        elif line.startswith("- ") or line.startswith("* "):
+            pdf.set_font("Helvetica", "", 9.8)
+            pdf.set_x(18)
+            pdf.multi_cell(pdf.epw - 3, 5.2, clean_text(f"- {line[2:].strip()}"))
+        else:
+            pdf.set_font("Helvetica", "", 10)
+            pdf.set_x(15)
+            pdf.multi_cell(pdf.epw, 5.5, cleaned)
+
+    return bytes(pdf.output())
+
 
 
 def _break_long_words(text: str, max_len: int = 55) -> str:

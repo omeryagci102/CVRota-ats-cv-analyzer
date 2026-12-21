@@ -1,6 +1,6 @@
 from ai_analyzer import analyze_cv_with_ai, ask_hr_assistant, generate_ats_optimized_cv
 from parser import extract_text_from_cv
-from pdf_report import generate_clean_cv_pdf, generate_pdf_report
+from pdf_report import generate_clean_cv_pdf, generate_diff_cv_pdf, generate_pdf_report
 import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
@@ -129,7 +129,7 @@ st.markdown(
         max-width: 720px;
         line-height: 1.5;
     }
-        .hero-pills {
+    .hero-pills {
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
@@ -143,7 +143,6 @@ st.markdown(
         font-weight: 500;
         color: #F8FAFC;
     }
-
 
     /* Skor / Metrik kutuları - Açık ve Koyu temaya OTOMATİK uyumlu */
     div[data-testid="stMetric"] {
@@ -547,8 +546,8 @@ with col_right:
             st.markdown("#### ✨ Canlı ATS CV Düzenleyici")
             st.caption(
                 "Yapay zeka ile eksikleri giderilmiş tek sütunlu bir CV taslağı "
-                "oluşturun, aşağıda dilediğiniz gibi düzenleyin ve doğrudan PDF "
-                "olarak indirin."
+                "oluşturun, aşağıda dilediğiniz gibi düzenleyin ve kırmızı vurgulu "
+                "veya temiz PDF olarak indirin."
             )
 
             # Taslak oluşturma butonu
@@ -585,18 +584,31 @@ with col_right:
             )
             st.session_state["editable_cv"] = edited_cv
 
-            # İndirme butonları (PDF ve TXT)
-            dl1, dl2 = st.columns(2)
+            # İndirme butonları (Kırmızı Vurgulu PDF, Temiz PDF ve TXT)
+            dl1, dl2, dl3 = st.columns(3)
+            diff_pdf_bytes = generate_diff_cv_pdf(
+                original_text=parsed["text"],
+                edited_text=edited_cv,
+            )
             clean_pdf_bytes = generate_clean_cv_pdf(edited_cv)
+
             dl1.download_button(
-                label="📥 Yeni CV'yi İndir (PDF)",
+                label="🔴 Değişiklikli CV İndir (PDF)",
+                data=diff_pdf_bytes,
+                file_name="ATS_Degisiklikli_CV.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                help="Yeni eklenen veya değiştirilen kısımlar kırmızı renkle vurgulanır.",
+            )
+            dl2.download_button(
+                label="📥 Temiz CV İndir (PDF)",
                 data=clean_pdf_bytes,
                 file_name="ATS_Uyumlu_CV.pdf",
                 mime="application/pdf",
                 use_container_width=True,
             )
-            dl2.download_button(
-                label="📝 Metin Olarak İndir (.txt)",
+            dl3.download_button(
+                label="📝 Metin İndir (.txt)",
                 data=edited_cv.encode("utf-8"),
                 file_name="ATS_Uyumlu_CV.txt",
                 mime="text/plain",
