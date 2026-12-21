@@ -717,11 +717,11 @@ else:
                 st.session_state["builder_step"] = 1
                 st.rerun()
 
-            tab1, tab2, tab3 = st.tabs([
+                tab1, tab2 = st.tabs([
                 "✅ Kural Tabanlı Kontroller",
                 "🤖 Yapay Zeka Yorumu",
-                "📄 Okunan Metin",
             ])
+
 
             with tab1:
                 st.markdown("#### İletişim Bilgileri")
@@ -877,9 +877,6 @@ else:
                     for i, step in enumerate(data.get("action_plan", []), 1):
                         st.write(f"{i}. {step}")
 
-            with tab3:
-                st.caption("ATS'lerin PDF dosyanızdan gördüğü ham metin:")
-                st.text_area("Ham Metin", value=parsed["text"], height=300)
 
     st.divider()
     st.subheader("💬 İK'cıya Sor (Ön Yazı / LinkedIn / Mülakat Koçu)")
