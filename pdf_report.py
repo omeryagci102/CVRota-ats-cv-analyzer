@@ -485,11 +485,15 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
 
 
 def generate_templated_cv_pdf(
-    template: dict, style: str = "Modern Klasik", photo_bytes: bytes = None
+    template: dict,
+    style: str = "Modern Klasik",
+    photo_bytes: bytes = None,
+    accent_color: str = "Lacivert",
 ) -> bytes:
     """
-    Yapısal CV verisini (template dict) seçilen şablona göre
-    ('Modern Klasik', 'Minimalist Teknik', 'Yönetici')
+    Yapısal CV verisini (template dict) seçilen şablona
+    ('Modern Klasik', 'Minimalist Teknik', 'Yönetici') ve
+    seçilen ana renge ('Lacivert', 'Petrol Yeşili', 'Bordo', 'Antrasit') göre
     profesyonel bir A4 PDF CV olarak üretir.
     Fotoğraf yüklendiyse sol üst köşeye (3:4 oran) yerleştirir ve
     tüm başlık/iletişim yazılarını fotoğrafın sağına kaydırır.
@@ -502,23 +506,25 @@ def generate_templated_cv_pdf(
     pdf.set_auto_page_break(auto=True, margin=12)
     pdf.add_page()
 
-    # Şablon Renk Paletleri (R, G, B)
+    # Kullanıcının seçebileceği kurumsal vurgu renkleri (R, G, B)
+    color_palettes = {
+        "Lacivert": (30, 58, 138),
+        "Petrol Yeşili": (15, 118, 110),
+        "Bordo": (136, 19, 55),
+        "Antrasit": (51, 65, 85),
+    }
+    accent = color_palettes.get(accent_color, (30, 58, 138))
+    primary = (15, 23, 42)   # Başlıklar için koyu ana renk
+    muted = (71, 85, 105)    # Tarih ve alt metinler için gri ton
+
+    # Şablon yapısını belirle
     if style == "Minimalist Teknik":
-        primary = (15, 23, 42)     # Koyu arduvaz
-        accent = (37, 99, 235)     # Canlı mavi
-        muted = (71, 85, 105)
         use_banner = False
         use_sidebar_stripe = False
     elif style == "Yönetici":
-        primary = (30, 41, 59)     # Antrasit
-        accent = (15, 118, 110)    # Kurumsal petrol yeşili
-        muted = (71, 85, 105)
         use_banner = False
         use_sidebar_stripe = True
     else:  # Modern Klasik
-        primary = (15, 23, 42)     # Lacivert
-        accent = (30, 58, 138)     # Koyu mavi
-        muted = (71, 85, 105)
         use_banner = True
         use_sidebar_stripe = False
 
@@ -581,7 +587,6 @@ def generate_templated_cv_pdf(
                 contact_line,
                 align="L" if photo_bytes else "C",
             )
-        # İçeriğin banner ve fotoğrafın altından başlamasını garanti et
         pdf.set_y(43)
     else:
         pdf.set_text_color(*primary)
@@ -599,7 +604,6 @@ def generate_templated_cv_pdf(
             pdf.set_x(text_x)
             pdf.multi_cell(header_w, 5, contact_line)
         pdf.ln(2)
-        # Yazılar kısa olsa bile fotoğrafın (y=10 + 28 = 38) altında kalmaması için y=41 yap
         if photo_bytes and pdf.get_y() < 41:
             pdf.set_y(41)
         y = pdf.get_y()
