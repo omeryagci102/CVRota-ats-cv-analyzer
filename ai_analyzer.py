@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import re
@@ -5,6 +6,7 @@ import time
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
+from gtts import gTTS
 
 load_dotenv()
 
@@ -114,6 +116,7 @@ def analyze_cv_with_ai(
     cv_text: str,
     job_desc: str = "",
     seniority: str = "Genel / Belirtilmedi",
+    lang: str = "tr",
 ) -> dict:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
@@ -122,11 +125,23 @@ def analyze_cv_with_ai(
             "error": (
                 "GEMINI_API_KEY bulunamadı. Lütfen .env veya Streamlit Secrets"
                 " dosyanıza geçerli bir Gemini API anahtarı ekleyin."
+                if lang == "tr"
+                else "GEMINI_API_KEY not found. Please add a valid Gemini API key."
             ),
         }
 
     try:
         client = genai.Client(api_key=api_key)
+
+        lang_instruction = (
+            "IMPORTANT: Write ALL values in the JSON (summary, verdict, "
+            "first_impression_6sec, rewritten_summary, strengths, role_matches, "
+            "red_flags, missing_skills, keyword_bridge, bullet_improvements, "
+            "interview_questions, action_plan) in fluent, professional **ENGLISH**. "
+            "Keep the JSON keys exactly as specified."
+            if lang == "en"
+            else "Yanıtını akıcı ve profesyonel **TÜRKÇE** olarak yaz."
+        )
 
         job_context = (
             f"HEDEF İŞ İLANI:\n{job_desc}"
@@ -138,6 +153,7 @@ def analyze_cv_with_ai(
         )
 
         prompt = f"""
+{lang_instruction}
 Sen 15+ yıl deneyimli kıdemli bir İK Direktörü ve ATS (Aday Takip Sistemi) uzmanısın.
 Aşağıdaki CV'yi hedef deneyim seviyesine ({seniority}) göre adil, gerçekçi ve yapıcı şekilde değerlendir.
 {job_context}
@@ -145,7 +161,7 @@ Aşağıdaki CV'yi hedef deneyim seviyesine ({seniority}) göre adil, gerçekçi
 Yanıtını SADECE aşağıdaki JSON şemasına birebir uyan geçerli bir JSON olarak döndür:
 {{
   "ai_score": 0 ile 100 arası tam sayı,
-  "verdict": "Geçer" veya "Riskli" veya "Geçmez",
+  "verdict": "Geçer" veya "Riskli" veya "Geçmez" (İngilizce ise "Pass" / "Risky" / "Fail"),
   "first_impression_6sec": "Bir İK'cının CV'ye ilk 6 saniyede baktığında hissettiği net izlenim (2 cümle)",
   "summary": "Genel değerlendirme özeti (2-3 cümle)",
   "rewritten_summary": "Adayın CV'sinin en üstüne doğrudan kopyalayıp yapıştırabileceği, ATS uyumlu, güçlü 2-3 cümlelik hazır yeni profesyonel özet",
@@ -228,6 +244,7 @@ def ask_hr_assistant(
     seniority: str,
     user_question: str,
     chat_history: list,
+    lang: str = "tr",
 ) -> dict:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
@@ -238,6 +255,12 @@ def ask_hr_assistant(
 
     try:
         client = genai.Client(api_key=api_key)
+
+        lang_instruction = (
+            "IMPORTANT: Reply in fluent, professional **ENGLISH**."
+            if lang == "en"
+            else "Yanıtını akıcı ve profesyonel **TÜRKÇE** olarak yaz."
+        )
 
         history_text = ""
         for msg in (chat_history or [])[-6:]:
@@ -251,6 +274,7 @@ def ask_hr_assistant(
         )
 
         prompt = f"""
+{lang_instruction}
 Sen 15+ yıl deneyimli kıdemli bir İK Yöneticisi ve Kariyer Danışmanısın.
 Aşağıda bir adayın CV'si, hedef deneyim seviyesi ve varsa iş ilanı bulunuyor.
 Adayın sorusuna doğrudan, net, profesyonel ve kopyalayıp kullanabileceği şekilde yanıt ver.
@@ -290,6 +314,7 @@ def generate_ats_optimized_cv(
     job_desc: str,
     seniority: str,
     ai_data: dict,
+    lang: str = "tr",
 ) -> dict:
     """
     Mevcut CV metnini ve analiz sonuçlarını kullanarak,
@@ -301,6 +326,12 @@ def generate_ats_optimized_cv(
 
     try:
         client = genai.Client(api_key=api_key)
+
+        lang_instruction = (
+            "IMPORTANT: Write the entire CV draft in fluent, professional **ENGLISH**."
+            if lang == "en"
+            else "CV taslağını akıcı ve profesyonel **TÜRKÇE** olarak yaz."
+        )
 
         missing_skills = ", ".join(ai_data.get("missing_skills", []))
         bullet_notes = json.dumps(
@@ -317,21 +348,14 @@ def generate_ats_optimized_cv(
         )
 
         prompt = f"""
+{lang_instruction}
 Sen kıdemli bir İK yöneticisi ve profesyonel CV yazarısın.
 Aşağıdaki adayın mevcut CV'sini, ATS analiz notlarını ve varsa hedef iş ilanını kullanarak
 baştan sona **ATS uyumlu, temiz, tek sütunlu ve profesyonel** bir CV metni oluştur.
 
 KURALLAR:
 1. Adayın gerçek bilgilerini (isim, iletişim, okul, şirket, proje adları, tarihler) ASLA uydurma veya değiştirme. Sadece eksik/zayıf anlatımı güçlendir.
-2. Markdown başlıkları (#, ##), madde işaretleri (-) ve net bölüm başlıkları kullan:
-   # AD SOYAD
-   E-posta | Telefon | LinkedIn | GitHub | Şehir
-   ## ÖZET
-   ## EĞİTİM
-   ## DENEYİM
-   ## PROJELER
-   ## YETKİNLİKLER
-   ## SERTİFİKALAR (Varsa)
+2. Markdown başlıkları (#, ##), madde işaretleri (-) ve net bölüm başlıkları kullan.
 3. Zayıf cümleleri aksiyon fiili + görev + ölçülebilir sonuç (varsa) formatında yaz.
 4. Sadece CV'de gerçekten karşılığı olabilecek doğal anahtar kelimeleri entegre et; yalan bilgi ekleme.
 5. Açıklama, giriş veya kapanış cümlesi yazma. Sadece doğrudan kopyalanıp PDF'e basılacak CV metnini döndür.
@@ -368,6 +392,7 @@ def extract_cv_to_template_json(
     job_desc: str = "",
     seniority: str = "Genel / Belirtilmedi",
     ai_data: dict = None,
+    lang: str = "tr",
 ) -> dict:
     """
     CV metnini ve analiz notlarını okuyarak, şablonlu canlı CV editörüne
@@ -379,6 +404,12 @@ def extract_cv_to_template_json(
 
     try:
         client = genai.Client(api_key=api_key)
+
+        lang_instruction = (
+            "IMPORTANT: Write ALL descriptive values (title, summary, bullets, details, description) in **ENGLISH**. Keep JSON keys exact."
+            if lang == "en"
+            else "Açıklayıcı tüm alanları profesyonel **TÜRKÇE** olarak yaz. JSON anahtarlarını değiştirme."
+        )
 
         ai_notes = ""
         if ai_data and isinstance(ai_data, dict):
@@ -398,6 +429,7 @@ def extract_cv_to_template_json(
         )
 
         prompt = f"""
+{lang_instruction}
 Sen kıdemli bir İK yöneticisi ve profesyonel CV editörüsün.
 Aşağıdaki CV metnini oku, gerçek bilgileri (isim, iletişim, tarih, şirket, okul) ASLA uydurmadan
 zayıf cümleleri aksiyon odaklı güçlendirerek tam olarak aşağıdaki JSON şemasına dönüştür.
@@ -407,7 +439,7 @@ Yanıtını SADECE geçerli JSON olarak döndür.
 JSON ŞEMASI:
 {{
   "full_name": "Ad Soyad",
-  "title": "Hedef Unvan / Pozisyon (ör: Yönetim Bilişim Sistemleri Öğrencisi / Veri Analisti)",
+  "title": "Hedef Unvan / Pozisyon",
   "email": "e-posta",
   "phone": "telefon",
   "location": "Şehir, Ülke",
@@ -502,12 +534,10 @@ def run_mock_interview_turn(
     question_index: int,
     history: list,
     user_answer: str = "",
+    lang: str = "tr",
 ) -> dict:
     """
     Gerçekçi çok turlu mülakat simülasyonu için tek bir adım çalıştırır.
-    - question_index == 0 ve user_answer == "" ise ilk soruyu üretir.
-    - Diğer durumlarda adayın son cevabını puanlar (0-100), kısa bir İK
-      geri bildirimi yazar ve bir sonraki soruyu (veya takip sorusunu) sorar.
     """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
@@ -515,6 +545,13 @@ def run_mock_interview_turn(
 
     try:
         client = genai.Client(api_key=api_key)
+
+        lang_instruction = (
+            "IMPORTANT: Conduct the interview and write ALL JSON values "
+            "(interviewer_message, next_question, evaluation) in fluent **ENGLISH**."
+            if lang == "en"
+            else "Mülakatı ve tüm JSON değerlerini doğal, profesyonel **TÜRKÇE** olarak yaz."
+        )
 
         transcript_lines = []
         for h in history:
@@ -560,6 +597,7 @@ def run_mock_interview_turn(
             )
 
         prompt = f"""
+{lang_instruction}
 Sen gerçek bir şirkette görev yapan kıdemli bir mülakatçısın.
 - Mülakat Türü: {interview_type}
 - Mülakatçı Tavrı / Zorluk: {interviewer_style}
@@ -580,7 +618,7 @@ GÖREVİN:
 
 Yanıtını SADECE aşağıdaki JSON şemasına birebir uyan geçerli bir JSON olarak döndür:
 {{
-  "interviewer_message": "Mülakatçının adaya doğrudan söylediği doğal Türkçe cümle (selamlama/geçiş + varsa soru).",
+  "interviewer_message": "Mülakatçının adaya doğrudan söylediği doğal cümle (selamlama/geçiş + varsa soru).",
   "next_question": "Sorulan yeni sorunun kendisi (son cevapsa boş string).",
   "evaluation": {{
     "score": 0 ile 100 arası tam sayı,
@@ -617,6 +655,7 @@ def generate_mock_interview_report(
     interview_type: str,
     evaluations: list,
     history: list,
+    lang: str = "tr",
 ) -> dict:
     """
     Tamamlanan mülakatın tüm soru-cevaplarını ve puanlarını okuyarak
@@ -629,6 +668,13 @@ def generate_mock_interview_report(
     try:
         client = genai.Client(api_key=api_key)
 
+        lang_instruction = (
+            "IMPORTANT: Write ALL JSON values (decision, executive_summary, "
+            "top_strengths, improvement_areas, next_prep_step) in **ENGLISH**."
+            if lang == "en"
+            else "Tüm JSON değerlerini profesyonel **TÜRKÇE** olarak yaz."
+        )
+
         transcript_text = "\n".join(
             f"{'Mülakatçı' if h.get('role') == 'interviewer' else 'Aday'}: {h.get('content', '')}"
             for h in history
@@ -639,6 +685,7 @@ def generate_mock_interview_report(
         avg_score = int(sum(scores) / max(1, len(scores))) if scores else 0
 
         prompt = f"""
+{lang_instruction}
 Sen 15+ yıl deneyimli bir İK Direktörüsün. Tamamlanan bu mülakatı değerlendirip
 adaya profesyonel bir final mülakat karnesi hazırla.
 
@@ -653,7 +700,7 @@ MÜLAKAT DİYALOG KAYDI:
 Yanıtını SADECE aşağıdaki geçerli JSON şemasında döndür:
 {{
   "overall_score": {avg_score},
-  "decision": "Güçlü Olumlu" veya "Olumlu" veya "Kararsız" veya "Geliştirilmeli",
+  "decision": "Güçlü Olumlu" / "Olumlu" / "Kararsız" / "Geliştirilmeli" (İngilizce ise "Strong Hire" / "Hire" / "Lean No" / "Needs Improvement"),
   "executive_summary": "Adayın mülakat performansına dair 2-3 cümlelik net yönetici özeti.",
   "criteria": {{
     "communication": 0-100,
@@ -684,16 +731,13 @@ Yanıtını SADECE aşağıdaki geçerli JSON şemasında döndür:
             "success": False,
             "error": f"Mülakat karnesi oluşturulamadı: {str(e)}",
         }
-import io
-from gtts import gTTS
 
 
 def text_to_speech_bytes(text: str, lang: str = "tr") -> bytes | None:
-    """Verilen metni gTTS ile Türkçe sese (MP3 byte) çevirir."""
+    """Verilen metni gTTS ile seçili dilde (tr/en) sese (MP3 byte) çevirir."""
     if not text or not text.strip():
         return None
     try:
-        # Çok uzun markdown işaretlerini temizle
         clean_text = re.sub(r"[#*_`>]", "", text).strip()
         tts = gTTS(text=clean_text, lang=lang)
         fp = io.BytesIO()
@@ -705,15 +749,17 @@ def text_to_speech_bytes(text: str, lang: str = "tr") -> bytes | None:
 
 
 def transcribe_audio_with_gemini(
-    audio_bytes: bytes, mime_type: str = "audio/wav"
+    audio_bytes: bytes, mime_type: str = "audio/wav", lang: str = "tr"
 ) -> dict:
     """
     Streamlit st.audio_input'tan gelen ses kaydını Gemini API ile
-    doğrudan Türkçe metne çevirir.
+    doğrudan Türkçe veya İngilizce metne çevirir.
     """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "buraya_kendi_api_anahtarini_yapistir":
         return {"success": False, "error": "GEMINI_API_KEY bulunamadı."}
+
+    target_lang = "English" if lang == "en" else "Turkish"
 
     try:
         client = genai.Client(api_key=api_key)
@@ -725,9 +771,9 @@ def transcribe_audio_with_gemini(
                     mime_type=mime_type,
                 ),
                 (
-                    "Bu ses kaydını kelimesi kelimesine Türkçe metne dök. "
-                    "Başka hiçbir açıklama, başlık veya yorum ekleme; sadece "
-                    "söylenen cümleyi döndür."
+                    f"Transcribe this audio word-for-word in {target_lang}. "
+                    "Do not add any explanation, heading, or comment; return "
+                    "only the spoken text."
                 ),
             ],
         )
@@ -735,7 +781,11 @@ def transcribe_audio_with_gemini(
         if not text:
             return {
                 "success": False,
-                "error": "Ses kaydından anlaşılır bir metin çıkarılamadı.",
+                "error": (
+                    "Ses kaydından anlaşılır bir metin çıkarılamadı."
+                    if lang == "tr"
+                    else "Could not extract clear text from the audio."
+                ),
             }
         return {"success": True, "text": text}
     except Exception as e:
@@ -743,4 +793,3 @@ def transcribe_audio_with_gemini(
             "success": False,
             "error": f"Ses yazıya çevrilirken hata oluştu: {str(e)}",
         }
-
