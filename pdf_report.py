@@ -1,6 +1,60 @@
-import re
-from fpdf import FPDF
 import difflib
+import os
+import re
+import tempfile
+from fpdf import FPDF
+
+
+def _break_long_words(text: str, max_len: int = 55) -> str:
+    """FPDF'nin satır kıramayıp hata vermemesi için boşluksuz çok uzun kelimeleri/linkleri böler."""
+
+    def _splitter(match):
+        word = match.group(0)
+        return " ".join(
+            word[i : i + max_len] for i in range(0, len(word), max_len)
+        )
+
+    return re.sub(rf"\S{{{max_len + 1},}}", _splitter, text)
+
+
+def clean_text(text) -> str:
+    """
+    Standart PDF fontlarında (Helvetica) Türkçe karakter veya tip hatası almamak için
+    veriyi string'e çevirir, özel karakterleri Latin karşılıklarına dönüştürür
+    ve çok uzun kesintisiz kelimeleri böler.
+    """
+    if text is None:
+        return ""
+    text = str(text)
+    if not text:
+        return ""
+
+    replacements = {
+        "ğ": "g",
+        "Ğ": "G",
+        "ü": "u",
+        "Ü": "U",
+        "ş": "s",
+        "Ş": "S",
+        "ı": "i",
+        "İ": "I",
+        "ö": "o",
+        "Ö": "O",
+        "ç": "c",
+        "Ç": "C",
+        "—": "-",
+        "–": "-",
+        "’": "'",
+        "“": '"',
+        "”": '"',
+        "•": "-",
+        "…": "...",
+    }
+    for tr_char, en_char in replacements.items():
+        text = text.replace(tr_char, en_char)
+
+    text = text.encode("latin-1", "replace").decode("latin-1")
+    return _break_long_words(text)
 
 
 def generate_diff_cv_pdf(original_text: str, edited_text: str) -> bytes:
@@ -52,14 +106,12 @@ def generate_diff_cv_pdf(original_text: str, edited_text: str) -> bytes:
             continue
 
         cleaned = clean_text(line)
-        # Markdown işaretlerini temizleyip orijinalde birebir var mı kontrol et
         plain_check = cleaned.lstrip("#-* ").strip().lower()
         is_changed = plain_check not in orig_set and not any(
             difflib.SequenceMatcher(None, plain_check, o).ratio() > 0.90
             for o in orig_set
         )
 
-        # Renk seçimi: Değiştiyse Kırmızı, aynıysa Koyu Gri/Lacivert
         if is_changed:
             pdf.set_text_color(220, 38, 38)  # Canlı Kırmızı
         else:
@@ -89,58 +141,6 @@ def generate_diff_cv_pdf(original_text: str, edited_text: str) -> bytes:
             pdf.multi_cell(pdf.epw, 5.5, cleaned)
 
     return bytes(pdf.output())
-
-
-
-def _break_long_words(text: str, max_len: int = 55) -> str:
-    """FPDF'nin satır kıramayıp hata vermemesi için boşluksuz çok uzun kelimeleri/linkleri böler."""
-    def _splitter(match):
-        word = match.group(0)
-        return " ".join(
-            word[i : i + max_len] for i in range(0, len(word), max_len)
-        )
-
-    return re.sub(rf"\S{{{max_len + 1},}}", _splitter, text)
-
-
-def clean_text(text) -> str:
-    """
-    Standart PDF fontlarında (Helvetica) Türkçe karakter veya tip hatası almamak için
-    veriyi string'e çevirir, özel karakterleri Latin karşılıklarına dönüştürür
-    ve çok uzun kesintisiz kelimeleri böler.
-    """
-    if text is None:
-        return ""
-    text = str(text)
-    if not text:
-        return ""
-
-    replacements = {
-        "ğ": "g",
-        "Ğ": "G",
-        "ü": "u",
-        "Ü": "U",
-        "ş": "s",
-        "Ş": "S",
-        "ı": "i",
-        "İ": "I",
-        "ö": "o",
-        "Ö": "O",
-        "ç": "c",
-        "Ç": "C",
-        "—": "-",
-        "–": "-",
-        "’": "'",
-        "“": '"',
-        "”": '"',
-        "•": "-",
-        "…": "...",
-    }
-    for tr_char, en_char in replacements.items():
-        text = text.replace(tr_char, en_char)
-
-    text = text.encode("latin-1", "replace").decode("latin-1")
-    return _break_long_words(text)
 
 
 def generate_pdf_report(
@@ -421,6 +421,8 @@ def generate_pdf_report(
                 pdf.multi_cell(pdf.epw, 6, clean_text(f"{i}. {step}"))
 
     return bytes(pdf.output())
+
+
 def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
     """
     Canlı editörden gelen ATS uyumlu CV metnini sade, tek sütunlu
@@ -440,7 +442,6 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
             pdf.ln(2.5)
             continue
 
-        # Ana başlık (# AD SOYAD)
         if line.startswith("# "):
             title = line[2:].strip()
             pdf.set_text_color(15, 23, 42)
@@ -449,7 +450,6 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
             pdf.multi_cell(pdf.epw, 8, clean_text(title), align="C")
             pdf.ln(1)
 
-        # Bölüm başlığı (## DENEYİM vb.)
         elif line.startswith("## "):
             heading = line[3:].strip().upper()
             pdf.ln(2)
@@ -457,13 +457,11 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
             pdf.set_font("Helvetica", "B", 11.5)
             pdf.set_x(15)
             pdf.cell(pdf.epw, 6, clean_text(heading), ln=True)
-            # İnce ayırıcı çizgi
             y = pdf.get_y()
             pdf.set_draw_color(148, 163, 184)
             pdf.line(15, y, 195, y)
             pdf.ln(2)
 
-        # Alt başlık (### Pozisyon / Şirket)
         elif line.startswith("### "):
             sub = line[4:].strip()
             pdf.set_text_color(15, 23, 42)
@@ -471,7 +469,6 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
             pdf.set_x(15)
             pdf.multi_cell(pdf.epw, 5.5, clean_text(sub))
 
-        # Madde işareti (- veya *)
         elif line.startswith("- ") or line.startswith("* "):
             bullet_text = line[2:].strip()
             pdf.set_text_color(30, 41, 59)
@@ -479,7 +476,6 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
             pdf.set_x(18)
             pdf.multi_cell(pdf.epw - 3, 5.2, clean_text(f"- {bullet_text}"))
 
-        # Normal satır (İletişim satırı, özet vb.)
         else:
             pdf.set_text_color(30, 41, 59)
             pdf.set_font("Helvetica", "", 10)
@@ -487,8 +483,10 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
             pdf.multi_cell(pdf.epw, 5.5, clean_text(line))
 
     return bytes(pdf.output())
+
+
 def generate_templated_cv_pdf(
-    template: dict, style: str = "Modern Klasik",photo_bytes: bytes = None
+    template: dict, style: str = "Modern Klasik", photo_bytes: bytes = None
 ) -> bytes:
     """
     Yapısal CV verisini (template dict) seçilen şablona göre
@@ -502,19 +500,6 @@ def generate_templated_cv_pdf(
     pdf.set_top_margin(12)
     pdf.set_auto_page_break(auto=True, margin=12)
     pdf.add_page()
-    if photo_bytes:
-     
-     import tempfile, os
-    # Standart CV vesikalık boyutu: 24mm x 32mm (3:4 oran)
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
-        tmp.write(photo_bytes)
-        tmp_path = tmp.name
-    try:
-        # Sağ üst köşeye (A4 genişlik 210mm -> x=171mm, y=12mm)
-        pdf.image(tmp_path, x=171, y=12, w=24, h=32)
-    finally:
-        os.remove(tmp_path)
-
 
     # Şablon Renk Paletleri (R, G, B)
     if style == "Minimalist Teknik":
@@ -552,44 +537,78 @@ def generate_templated_cv_pdf(
             contact_items.append(clean_text(val))
     contact_line = "  |  ".join(contact_items)
 
+    header_w = pdf.epw - 28 if photo_bytes else pdf.epw
+
     if use_banner:
         pdf.set_fill_color(*accent)
-        pdf.rect(0, 0, 210, 34, "F")
+        pdf.rect(0, 0, 210, 36, "F")
         pdf.set_text_color(255, 255, 255)
         pdf.set_xy(margin, 7)
         pdf.set_font("Helvetica", "B", 19)
-        pdf.cell(pdf.epw, 8, full_name, ln=True, align="C")
+        pdf.cell(
+            header_w,
+            8,
+            full_name,
+            ln=True,
+            align="C" if not photo_bytes else "L",
+        )
         if title:
             pdf.set_font("Helvetica", "", 11)
             pdf.set_x(margin)
-            pdf.cell(pdf.epw, 6, title, ln=True, align="C")
+            pdf.cell(
+                header_w,
+                6,
+                title,
+                ln=True,
+                align="C" if not photo_bytes else "L",
+            )
         if contact_line:
             pdf.set_font("Helvetica", "", 8.8)
             pdf.set_x(margin)
-            pdf.cell(pdf.epw, 6, contact_line, ln=True, align="C")
-        pdf.set_y(39)
+            pdf.cell(
+                header_w,
+                6,
+                contact_line,
+                ln=True,
+                align="C" if not photo_bytes else "L",
+            )
+        pdf.set_y(41)
     else:
         pdf.set_text_color(*primary)
         pdf.set_font("Helvetica", "B", 20)
         pdf.set_x(margin)
-        pdf.cell(pdf.epw, 9, full_name, ln=True, align="L")
+        pdf.cell(header_w, 9, full_name, ln=True, align="L")
         if title:
             pdf.set_text_color(*accent)
             pdf.set_font("Helvetica", "B", 11)
             pdf.set_x(margin)
-            pdf.cell(pdf.epw, 6, title, ln=True, align="L")
+            pdf.cell(header_w, 6, title, ln=True, align="L")
         if contact_line:
             pdf.set_text_color(*muted)
             pdf.set_font("Helvetica", "", 9)
             pdf.set_x(margin)
-            pdf.multi_cell(pdf.epw, 5, contact_line)
+            pdf.multi_cell(header_w, 5, contact_line)
         pdf.ln(1)
+        if photo_bytes and pdf.get_y() < 42:
+            pdf.set_y(42)
         y = pdf.get_y()
         pdf.set_draw_color(*accent)
         pdf.set_line_width(0.6)
         pdf.line(margin, y, 210 - margin, y)
         pdf.set_line_width(0.2)
         pdf.ln(4)
+
+    # --- STANDART 3:4 VESİKALIK FOTOĞRAF (Banner ve çizgilerin üstüne basılır) ---
+    if photo_bytes:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
+            tmp.write(photo_bytes)
+            tmp_path = tmp.name
+        try:
+            photo_y = 4 if use_banner else 8
+            pdf.image(tmp_path, x=174, y=photo_y, w=21, h=28)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
 
     def _section_header(sec_title: str):
         pdf.ln(2)
@@ -614,19 +633,24 @@ def generate_templated_cv_pdf(
 
     # --- DENEYİM ---
     experiences = template.get("experience") or []
-    valid_exp = [e for e in experiences if isinstance(e, dict) and (e.get("role") or e.get("company"))]
+    valid_exp = [
+        e
+        for e in experiences
+        if isinstance(e, dict) and (e.get("role") or e.get("company"))
+    ]
     if valid_exp:
         _section_header("Deneyim")
         for exp in valid_exp:
             role = clean_text(exp.get("role", ""))
             company = clean_text(exp.get("company", ""))
             dates = clean_text(exp.get("dates", ""))
-            header_left = f"{role} - {company}" if (role and company) else (role or company)
+            header_left = (
+                f"{role} - {company}" if (role and company) else (role or company)
+            )
 
             pdf.set_x(margin)
             pdf.set_text_color(*primary)
             pdf.set_font("Helvetica", "B", 10.2)
-            # Sol başlık ve sağ tarih hizalaması
             if dates:
                 pdf.cell(pdf.epw * 0.72, 5.5, header_left)
                 pdf.set_text_color(*muted)
@@ -647,7 +671,11 @@ def generate_templated_cv_pdf(
 
     # --- EĞİTİM ---
     educations = template.get("education") or []
-    valid_edu = [ed for ed in educations if isinstance(ed, dict) and (ed.get("school") or ed.get("degree"))]
+    valid_edu = [
+        ed
+        for ed in educations
+        if isinstance(ed, dict) and (ed.get("school") or ed.get("degree"))
+    ]
     if valid_edu:
         _section_header("Egitim")
         for ed in valid_edu:
@@ -725,5 +753,3 @@ def generate_templated_cv_pdf(
                 pdf.multi_cell(pdf.epw - 3, 5, clean_text(f"- {c_clean}"))
 
     return bytes(pdf.output())
-
-
