@@ -96,7 +96,6 @@ def generate_diff_cv_pdf(original_text: str, edited_text: str) -> bytes:
     orig_lines = [l.strip() for l in (original_text or "").splitlines() if l.strip()]
     new_lines = (edited_text or "").splitlines()
 
-    # Orijinal satırları hızlı karşılaştırma için set haline getir
     orig_set = set(clean_text(l).lower() for l in orig_lines)
 
     for raw_line in new_lines:
@@ -492,6 +491,8 @@ def generate_templated_cv_pdf(
     Yapısal CV verisini (template dict) seçilen şablona göre
     ('Modern Klasik', 'Minimalist Teknik', 'Yönetici')
     profesyonel bir A4 PDF CV olarak üretir.
+    Fotoğraf yüklendiyse sol üst köşeye (3:4 oran) yerleştirir ve
+    tüm başlık/iletişim yazılarını fotoğrafın sağına kaydırır.
     """
     pdf = FPDF()
     margin = 14
@@ -537,60 +538,70 @@ def generate_templated_cv_pdf(
             contact_items.append(clean_text(val))
     contact_line = "  |  ".join(contact_items)
 
-    header_w = pdf.epw - 28 if photo_bytes else pdf.epw
+    # Fotoğraf sol üstte olacağı için metin başlangıç noktasını (text_x) sağa kaydır
+    photo_w = 21
+    photo_h = 28
+    photo_x = margin  # Sol üst köşe (margin = 14)
+    if photo_bytes:
+        text_x = margin + photo_w + 6  # Fotoğraf + 6mm boşluk
+        header_w = (210 - margin) - text_x
+    else:
+        text_x = margin
+        header_w = pdf.epw
 
     if use_banner:
         pdf.set_fill_color(*accent)
-        pdf.rect(0, 0, 210, 36, "F")
+        pdf.rect(0, 0, 210, 38, "F")
         pdf.set_text_color(255, 255, 255)
-        pdf.set_xy(margin, 7)
+        pdf.set_xy(text_x, 8)
         pdf.set_font("Helvetica", "B", 19)
         pdf.cell(
             header_w,
             8,
             full_name,
             ln=True,
-            align="C" if not photo_bytes else "L",
+            align="L" if photo_bytes else "C",
         )
         if title:
             pdf.set_font("Helvetica", "", 11)
-            pdf.set_x(margin)
+            pdf.set_x(text_x)
             pdf.cell(
                 header_w,
                 6,
                 title,
                 ln=True,
-                align="C" if not photo_bytes else "L",
+                align="L" if photo_bytes else "C",
             )
         if contact_line:
             pdf.set_font("Helvetica", "", 8.8)
-            pdf.set_x(margin)
-            pdf.cell(
+            pdf.set_x(text_x)
+            pdf.multi_cell(
                 header_w,
-                6,
+                5,
                 contact_line,
-                ln=True,
-                align="C" if not photo_bytes else "L",
+                align="L" if photo_bytes else "C",
             )
-        pdf.set_y(41)
+        # İçeriğin banner ve fotoğrafın altından başlamasını garanti et
+        pdf.set_y(43)
     else:
         pdf.set_text_color(*primary)
         pdf.set_font("Helvetica", "B", 20)
-        pdf.set_x(margin)
+        pdf.set_xy(text_x, 12)
         pdf.cell(header_w, 9, full_name, ln=True, align="L")
         if title:
             pdf.set_text_color(*accent)
             pdf.set_font("Helvetica", "B", 11)
-            pdf.set_x(margin)
+            pdf.set_x(text_x)
             pdf.cell(header_w, 6, title, ln=True, align="L")
         if contact_line:
             pdf.set_text_color(*muted)
             pdf.set_font("Helvetica", "", 9)
-            pdf.set_x(margin)
+            pdf.set_x(text_x)
             pdf.multi_cell(header_w, 5, contact_line)
-        pdf.ln(1)
-        if photo_bytes and pdf.get_y() < 42:
-            pdf.set_y(42)
+        pdf.ln(2)
+        # Yazılar kısa olsa bile fotoğrafın (y=10 + 28 = 38) altında kalmaması için y=41 yap
+        if photo_bytes and pdf.get_y() < 41:
+            pdf.set_y(41)
         y = pdf.get_y()
         pdf.set_draw_color(*accent)
         pdf.set_line_width(0.6)
@@ -598,14 +609,14 @@ def generate_templated_cv_pdf(
         pdf.set_line_width(0.2)
         pdf.ln(4)
 
-    # --- STANDART 3:4 VESİKALIK FOTOĞRAF (Banner ve çizgilerin üstüne basılır) ---
+    # --- STANDART 3:4 VESİKALIK FOTOĞRAF (Sol Üst Köşe) ---
     if photo_bytes:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
             tmp.write(photo_bytes)
             tmp_path = tmp.name
         try:
-            photo_y = 4 if use_banner else 8
-            pdf.image(tmp_path, x=174, y=photo_y, w=21, h=28)
+            photo_y = 5 if use_banner else 10
+            pdf.image(tmp_path, x=photo_x, y=photo_y, w=photo_w, h=photo_h)
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
