@@ -179,6 +179,8 @@ def _init_template_state():
         st.session_state["builder_step"] = 1
     if "builder_style" not in st.session_state:
         st.session_state["builder_style"] = "Modern Klasik"
+    if "builder_color" not in st.session_state:
+        st.session_state["builder_color"] = "Lacivert"
 
 
 st.markdown(
@@ -303,6 +305,15 @@ if st.session_state["app_mode"] == "builder":
     tpl = st.session_state["cv_template"]
     step = st.session_state["builder_step"]
     style = st.session_state["builder_style"]
+    color_name = st.session_state["builder_color"]
+
+    color_hex_map = {
+        "Lacivert": "#1E3A8A",
+        "Petrol Yeşili": "#0F766E",
+        "Bordo": "#881337",
+        "Antrasit": "#334155",
+    }
+    accent_hex = color_hex_map.get(color_name, "#1E3A8A")
 
     steps_info = [
         (1, t("1. Şablon", "1. Template")),
@@ -319,7 +330,7 @@ if st.session_state["app_mode"] == "builder":
             <div class="hero-badge">{t("✨ Tam Ekran ATS CV Sihirbazı", "✨ Full-Screen ATS Resume Wizard")}</div>
             <h1 class="hero-title" style="font-size:1.7rem;">{t("Adım Adım Profesyonel CV Oluşturucu", "Step-by-Step Professional Resume Builder")}</h1>
             <p class="hero-subtitle" style="margin-bottom:0;">
-                {t("Bilgilerinizi adım adım girin veya mevcut CV'nizi tek tıkla içeri aktarın. Son adımda seçtiğiniz şablonla doğrudan PDF olarak indirebilirsiniz.", "Enter your details step by step or import your existing resume in one click. Download directly as a PDF in the final step.")}
+                {t("Bilgilerinizi adım adım girin veya mevcut CV'nizi tek tıkla içeri aktarın. Son adımda seçtiğiniz şablon ve renkle doğrudan PDF olarak indirebilirsiniz.", "Enter your details step by step or import your existing resume in one click. Download directly as a PDF in your chosen template and color.")}
             </p>
         </div>
         """,
@@ -345,8 +356,8 @@ if st.session_state["app_mode"] == "builder":
         if step == 1:
             st.subheader(
                 t(
-                    "1. Adım: Şablon Seçin & Hızlı Başlayın",
-                    "Step 1: Choose a Template & Quick Start",
+                    "1. Adım: Şablon & Renk Seçin",
+                    "Step 1: Choose Template & Color",
                 )
             )
             st.write(
@@ -356,11 +367,29 @@ if st.session_state["app_mode"] == "builder":
                 )
             )
 
+            # --- CANLI RENK PALETİ SEÇİCİ ---
+            new_color = st.radio(
+                t("🎨 Ana Renk Paleti", "🎨 Accent Color Palette"),
+                options=["Lacivert", "Petrol Yeşili", "Bordo", "Antrasit"],
+                format_func=lambda x: {
+                    "Lacivert": t("🔵 Lacivert", "🔵 Navy"),
+                    "Petrol Yeşili": t("🟢 Petrol Yeşili", "🟢 Teal"),
+                    "Bordo": t("🔴 Bordo", "🔴 Burgundy"),
+                    "Antrasit": t("⚫ Antrasit", "⚫ Slate"),
+                }[x],
+                index=["Lacivert", "Petrol Yeşili", "Bordo", "Antrasit"].index(
+                    color_name
+                ),
+                horizontal=True,
+            )
+            if new_color != color_name:
+                st.session_state["builder_color"] = new_color
+                st.rerun()
+
             st.markdown(
-                f"#### {t('🎨 CV Şablon Tasarımını Seçin', '🎨 Choose a Resume Template')}"
+                f"#### {t('CV Şablon Tasarımını Seçin', 'Choose a Resume Template')}"
             )
 
-            # 3 sütunlu A4 CV mini önizleme kartları
             t_col1, t_col2, t_col3 = st.columns(3, gap="medium")
 
             templates_meta = [
@@ -372,31 +401,31 @@ if st.session_state["app_mode"] == "builder":
                         "Dengeli, kurumsal ve her sektöre uygun.",
                         "Balanced, corporate, fits every industry.",
                     ),
-                    "preview_html": """
+                    "preview_html": f"""
                     <div style="background:#FFFFFF; border-radius:8px; padding:12px; height:210px; color:#1E293B; font-family:sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
-                        <div style="border-bottom:2px solid #2563EB; padding-bottom:6px; margin-bottom:8px;">
+                        <div style="border-bottom:2px solid {accent_hex}; padding-bottom:6px; margin-bottom:8px;">
                             <div style="font-size:11px; font-weight:800; color:#0F172A; letter-spacing:0.5px;">AD SOYAD</div>
-                            <div style="font-size:7px; color:#2563EB; font-weight:600;">Yönetim Bilişim Sistemleri</div>
+                            <div style="font-size:7px; color:{accent_hex}; font-weight:600;">Yönetim Bilişim Sistemleri</div>
                             <div style="font-size:5.5px; color:#64748B; margin-top:2px;">mail@ornek.com • 05xx • İstanbul</div>
                         </div>
-                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:3px;">ÖZET</div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:3px;">ÖZET</div>
                         <div style="height:4px; background:#CBD5E1; width:95%; border-radius:2px; margin-bottom:3px;"></div>
                         <div style="height:4px; background:#CBD5E1; width:82%; border-radius:2px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:3px;">DENEYİM</div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:3px;">DENEYİM</div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
                             <div style="height:4px; background:#334155; width:45%; border-radius:2px;"></div>
                             <div style="height:4px; background:#94A3B8; width:20%; border-radius:2px;"></div>
                         </div>
                         <div style="height:3px; background:#E2E8F0; width:90%; border-radius:2px; margin-bottom:2px;"></div>
                         <div style="height:3px; background:#E2E8F0; width:75%; border-radius:2px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:3px;">EĞİTİM</div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:3px;">EĞİTİM</div>
                         <div style="height:4px; background:#334155; width:60%; border-radius:2px; margin-bottom:3px;"></div>
                         <div style="height:3px; background:#CBD5E1; width:40%; border-radius:2px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:4px;">YETKİNLİKLER</div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:4px;">YETKİNLİKLER</div>
                         <div style="display:flex; gap:3px; flex-wrap:wrap;">
-                            <span style="background:#EFF6FF; color:#1D4ED8; font-size:5px; padding:2px 5px; border-radius:3px;">Python</span>
-                            <span style="background:#EFF6FF; color:#1D4ED8; font-size:5px; padding:2px 5px; border-radius:3px;">SQL</span>
-                            <span style="background:#EFF6FF; color:#1D4ED8; font-size:5px; padding:2px 5px; border-radius:3px;">Excel</span>
+                            <span style="background:#EFF6FF; color:{accent_hex}; font-size:5px; padding:2px 5px; border-radius:3px;">Python</span>
+                            <span style="background:#EFF6FF; color:{accent_hex}; font-size:5px; padding:2px 5px; border-radius:3px;">SQL</span>
+                            <span style="background:#EFF6FF; color:{accent_hex}; font-size:5px; padding:2px 5px; border-radius:3px;">Excel</span>
                         </div>
                     </div>
                     """,
@@ -409,22 +438,22 @@ if st.session_state["app_mode"] == "builder":
                         "Yazılım, veri ve mühendislik rolleri için sade çizgi.",
                         "Clean, sharp layout for software, data & engineering.",
                     ),
-                    "preview_html": """
+                    "preview_html": f"""
                     <div style="background:#FFFFFF; border-radius:8px; padding:12px; height:210px; color:#111827; font-family:monospace; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
-                        <div style="text-align:center; border-bottom:1px solid #111827; padding-bottom:6px; margin-bottom:8px;">
+                        <div style="text-align:center; border-bottom:1.5px solid {accent_hex}; padding-bottom:6px; margin-bottom:8px;">
                             <div style="font-size:11px; font-weight:800; letter-spacing:1px;">AD SOYAD</div>
                             <div style="font-size:5.5px; color:#4B5563; margin-top:2px;">github.com/user | linkedin.com/in/user</div>
                         </div>
-                        <div style="font-size:6px; font-weight:700; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; TECH STACK</div>
+                        <div style="font-size:6px; font-weight:700; color:{accent_hex}; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; TECH STACK</div>
                         <div style="height:3.5px; background:#D1D5DB; width:88%; border-radius:1px; margin-bottom:2px;"></div>
                         <div style="height:3.5px; background:#D1D5DB; width:72%; border-radius:1px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:700; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; PROJECTS</div>
+                        <div style="font-size:6px; font-weight:700; color:{accent_hex}; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; PROJECTS</div>
                         <div style="height:4px; background:#1F2937; width:50%; border-radius:1px; margin-bottom:2px;"></div>
                         <div style="height:3px; background:#E5E7EB; width:95%; border-radius:1px; margin-bottom:2px;"></div>
                         <div style="height:3px; background:#E5E7EB; width:80%; border-radius:1px; margin-bottom:6px;"></div>
                         <div style="height:4px; background:#1F2937; width:45%; border-radius:1px; margin-bottom:2px;"></div>
                         <div style="height:3px; background:#E5E7EB; width:92%; border-radius:1px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:700; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; EXPERIENCE</div>
+                        <div style="font-size:6px; font-weight:700; color:{accent_hex}; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; EXPERIENCE</div>
                         <div style="height:4px; background:#374151; width:55%; border-radius:1px; margin-bottom:2px;"></div>
                         <div style="height:3px; background:#E5E7EB; width:85%; border-radius:1px;"></div>
                     </div>
@@ -435,24 +464,24 @@ if st.session_state["app_mode"] == "builder":
                     "name": "Yönetici",
                     "display": t("Yönetici", "Executive"),
                     "desc": t(
-                        "Koyu başlık şeridiyle güçlü ve prestijli görünüm.",
-                        "Strong, prestigious look with a dark header banner.",
+                        "Renkli başlık şeridiyle güçlü ve prestijli görünüm.",
+                        "Strong, prestigious look with a colored header banner.",
                     ),
-                    "preview_html": """
+                    "preview_html": f"""
                     <div style="background:#FFFFFF; border-radius:8px; height:210px; color:#1E293B; font-family:sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
-                        <div style="background:#0F172A; color:#FFFFFF; padding:10px 12px; margin-bottom:8px;">
+                        <div style="background:{accent_hex}; color:#FFFFFF; padding:10px 12px; margin-bottom:8px;">
                             <div style="font-size:11px; font-weight:800; letter-spacing:0.6px;">AD SOYAD</div>
-                            <div style="font-size:6.5px; color:#93C5FD; margin-top:1px;">PROJE YÖNETİCİSİ / ANALİST</div>
+                            <div style="font-size:6.5px; color:#E2E8F0; margin-top:1px;">PROJE YÖNETİCİSİ / ANALİST</div>
                         </div>
                         <div style="padding:0 12px;">
-                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid #0F172A; padding-left:4px; margin-bottom:4px;">YÖNETİCİ ÖZETİ</div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:4px;">YÖNETİCİ ÖZETİ</div>
                             <div style="height:4px; background:#CBD5E1; width:96%; border-radius:2px; margin-bottom:3px;"></div>
                             <div style="height:4px; background:#CBD5E1; width:84%; border-radius:2px; margin-bottom:9px;"></div>
-                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid #0F172A; padding-left:4px; margin-bottom:4px;">KARİYER GEÇMİŞİ</div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:4px;">KARİYER GEÇMİŞİ</div>
                             <div style="height:4.5px; background:#334155; width:65%; border-radius:2px; margin-bottom:2px;"></div>
                             <div style="height:3px; background:#E2E8F0; width:92%; border-radius:2px; margin-bottom:2px;"></div>
                             <div style="height:3px; background:#E2E8F0; width:78%; border-radius:2px; margin-bottom:9px;"></div>
-                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid #0F172A; padding-left:4px; margin-bottom:4px;">EĞİTİM &amp; SERTİFİKA</div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:4px;">EĞİTİM &amp; SERTİFİKA</div>
                             <div style="height:4px; background:#475569; width:58%; border-radius:2px; margin-bottom:2px;"></div>
                             <div style="height:3px; background:#CBD5E1; width:45%; border-radius:2px;"></div>
                         </div>
@@ -463,7 +492,7 @@ if st.session_state["app_mode"] == "builder":
 
             for tm in templates_meta:
                 is_selected = style == tm["name"]
-                border_color = "#2563EB" if is_selected else "rgba(148,163,184,0.3)"
+                border_color = accent_hex if is_selected else "rgba(148,163,184,0.3)"
                 with tm["col"]:
                     st.markdown(
                         f'<div style="border:2px solid {border_color}; border-radius:12px; padding:8px; background:rgba(15,23,42,0.08); margin-bottom:6px;">'
@@ -537,6 +566,7 @@ if st.session_state["app_mode"] == "builder":
                     "Step 2: Personal Info & Professional Summary",
                 )
             )
+
             # --- STANDART CV FOTOĞRAFI (3:4 VESİKALIK) ---
             p_col1, p_col2 = st.columns([1.2, 3])
             with p_col1:
@@ -576,6 +606,7 @@ if st.session_state["app_mode"] == "builder":
                 )
                 if uploaded_photo is not None:
                     st.session_state["cv_photo_bytes"] = uploaded_photo.getvalue()
+
             tpl["full_name"] = st.text_input(
                 t("Ad Soyad *", "Full Name *"), value=tpl.get("full_name", "")
             )
@@ -778,25 +809,42 @@ if st.session_state["app_mode"] == "builder":
         elif step == 6:
             st.subheader(
                 t(
-                    "6. Adım: CV'niz Hazır — Şablon Seçip İndirin",
+                    "6. Adım: CV'niz Hazır — Şablon & Renk Seçip İndirin",
                     "Step 6: Your Resume Is Ready — Download PDF",
                 )
             )
             st.success(
                 t(
-                    "Tüm adımları tamamladınız! Aşağıdan dilediğiniz şablonu seçip PDF olarak indirebilirsiniz.",
-                    "All steps completed! Choose your preferred template and download as PDF.",
+                    "Tüm adımları tamamladınız! Aşağıdan dilediğiniz şablonu ve rengi seçip PDF olarak indirebilirsiniz.",
+                    "All steps completed! Choose your preferred template and color, then download as PDF.",
                 )
             )
 
-            new_style = st.selectbox(
-                t("🎨 Şablon Tasarımı", "🎨 Template Style"),
-                options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
-                index=["Modern Klasik", "Minimalist Teknik", "Yönetici"].index(style),
-            )
-            if new_style != style:
-                st.session_state["builder_style"] = new_style
-                style = new_style
+            opt_c1, opt_c2 = st.columns(2)
+            with opt_c1:
+                new_style = st.selectbox(
+                    t("🎨 Şablon Tasarımı", "🎨 Template Style"),
+                    options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
+                    index=["Modern Klasik", "Minimalist Teknik", "Yönetici"].index(
+                        style
+                    ),
+                )
+                if new_style != style:
+                    st.session_state["builder_style"] = new_style
+                    style = new_style
+
+            with opt_c2:
+                new_color = st.selectbox(
+                    t("🖌️ Ana Renk Paleti", "🖌️ Accent Color Palette"),
+                    options=["Lacivert", "Petrol Yeşili", "Bordo", "Antrasit"],
+                    index=["Lacivert", "Petrol Yeşili", "Bordo", "Antrasit"].index(
+                        color_name
+                    ),
+                    key="step6_color_select",
+                )
+                if new_color != color_name:
+                    st.session_state["builder_color"] = new_color
+                    color_name = new_color
 
             st.write("")
             d1, d2 = st.columns(2)
@@ -806,14 +854,19 @@ if st.session_state["app_mode"] == "builder":
             ):
                 st.session_state["builder_step"] = 2
                 st.rerun()
-            templated_pdf_bytes = generate_templated_cv_pdf(tpl, style, photo_bytes=st.session_state.get("cv_photo_bytes"))
+            templated_pdf_bytes = generate_templated_cv_pdf(
+                tpl,
+                style,
+                photo_bytes=st.session_state.get("cv_photo_bytes"),
+                accent_color=color_name,
+            )
             d2.download_button(
                 label=t(
-                    f"📥 Profesyonel CV İndir ({style} PDF)",
-                    f"📥 Download Resume ({style} PDF)",
+                    f"📥 Profesyonel CV İndir ({style} - {color_name} PDF)",
+                    f"📥 Download Resume ({style} - {color_name} PDF)",
                 ),
                 data=templated_pdf_bytes,
-                file_name=f"ATS_CV_{style.replace(' ', '_')}.pdf",
+                file_name=f"ATS_CV_{style.replace(' ', '_')}_{color_name.replace(' ', '_')}.pdf",
                 mime="application/pdf",
                 type="primary",
                 use_container_width=True,
