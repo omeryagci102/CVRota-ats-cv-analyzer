@@ -356,15 +356,133 @@ if st.session_state["app_mode"] == "builder":
                 )
             )
 
-            new_style = st.radio(
-                t("🎨 CV Şablon Tasarımı", "🎨 Resume Template Style"),
-                options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
-                index=["Modern Klasik", "Minimalist Teknik", "Yönetici"].index(style),
-                horizontal=True,
+            st.markdown(
+                f"#### {t('🎨 CV Şablon Tasarımını Seçin', '🎨 Choose a Resume Template')}"
             )
-            if new_style != style:
-                st.session_state["builder_style"] = new_style
-                style = new_style
+
+            # 3 sütunlu A4 CV mini önizleme kartları
+            t_col1, t_col2, t_col3 = st.columns(3, gap="medium")
+
+            templates_meta = [
+                {
+                    "col": t_col1,
+                    "name": "Modern Klasik",
+                    "display": t("Modern Klasik", "Modern Classic"),
+                    "desc": t(
+                        "Dengeli, kurumsal ve her sektöre uygun.",
+                        "Balanced, corporate, fits every industry.",
+                    ),
+                    "preview_html": """
+                    <div style="background:#FFFFFF; border-radius:8px; padding:12px; height:210px; color:#1E293B; font-family:sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
+                        <div style="border-bottom:2px solid #2563EB; padding-bottom:6px; margin-bottom:8px;">
+                            <div style="font-size:11px; font-weight:800; color:#0F172A; letter-spacing:0.5px;">AD SOYAD</div>
+                            <div style="font-size:7px; color:#2563EB; font-weight:600;">Yönetim Bilişim Sistemleri</div>
+                            <div style="font-size:5.5px; color:#64748B; margin-top:2px;">mail@ornek.com • 05xx • İstanbul</div>
+                        </div>
+                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:3px;">ÖZET</div>
+                        <div style="height:4px; background:#CBD5E1; width:95%; border-radius:2px; margin-bottom:3px;"></div>
+                        <div style="height:4px; background:#CBD5E1; width:82%; border-radius:2px; margin-bottom:8px;"></div>
+                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:3px;">DENEYİM</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
+                            <div style="height:4px; background:#334155; width:45%; border-radius:2px;"></div>
+                            <div style="height:4px; background:#94A3B8; width:20%; border-radius:2px;"></div>
+                        </div>
+                        <div style="height:3px; background:#E2E8F0; width:90%; border-radius:2px; margin-bottom:2px;"></div>
+                        <div style="height:3px; background:#E2E8F0; width:75%; border-radius:2px; margin-bottom:8px;"></div>
+                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:3px;">EĞİTİM</div>
+                        <div style="height:4px; background:#334155; width:60%; border-radius:2px; margin-bottom:3px;"></div>
+                        <div style="height:3px; background:#CBD5E1; width:40%; border-radius:2px; margin-bottom:8px;"></div>
+                        <div style="font-size:6px; font-weight:800; color:#2563EB; margin-bottom:4px;">YETKİNLİKLER</div>
+                        <div style="display:flex; gap:3px; flex-wrap:wrap;">
+                            <span style="background:#EFF6FF; color:#1D4ED8; font-size:5px; padding:2px 5px; border-radius:3px;">Python</span>
+                            <span style="background:#EFF6FF; color:#1D4ED8; font-size:5px; padding:2px 5px; border-radius:3px;">SQL</span>
+                            <span style="background:#EFF6FF; color:#1D4ED8; font-size:5px; padding:2px 5px; border-radius:3px;">Excel</span>
+                        </div>
+                    </div>
+                    """,
+                },
+                {
+                    "col": t_col2,
+                    "name": "Minimalist Teknik",
+                    "display": t("Minimalist Teknik", "Minimalist Tech"),
+                    "desc": t(
+                        "Yazılım, veri ve mühendislik rolleri için sade çizgi.",
+                        "Clean, sharp layout for software, data & engineering.",
+                    ),
+                    "preview_html": """
+                    <div style="background:#FFFFFF; border-radius:8px; padding:12px; height:210px; color:#111827; font-family:monospace; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
+                        <div style="text-align:center; border-bottom:1px solid #111827; padding-bottom:6px; margin-bottom:8px;">
+                            <div style="font-size:11px; font-weight:800; letter-spacing:1px;">AD SOYAD</div>
+                            <div style="font-size:5.5px; color:#4B5563; margin-top:2px;">github.com/user | linkedin.com/in/user</div>
+                        </div>
+                        <div style="font-size:6px; font-weight:700; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; TECH STACK</div>
+                        <div style="height:3.5px; background:#D1D5DB; width:88%; border-radius:1px; margin-bottom:2px;"></div>
+                        <div style="height:3.5px; background:#D1D5DB; width:72%; border-radius:1px; margin-bottom:8px;"></div>
+                        <div style="font-size:6px; font-weight:700; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; PROJECTS</div>
+                        <div style="height:4px; background:#1F2937; width:50%; border-radius:1px; margin-bottom:2px;"></div>
+                        <div style="height:3px; background:#E5E7EB; width:95%; border-radius:1px; margin-bottom:2px;"></div>
+                        <div style="height:3px; background:#E5E7EB; width:80%; border-radius:1px; margin-bottom:6px;"></div>
+                        <div style="height:4px; background:#1F2937; width:45%; border-radius:1px; margin-bottom:2px;"></div>
+                        <div style="height:3px; background:#E5E7EB; width:92%; border-radius:1px; margin-bottom:8px;"></div>
+                        <div style="font-size:6px; font-weight:700; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; EXPERIENCE</div>
+                        <div style="height:4px; background:#374151; width:55%; border-radius:1px; margin-bottom:2px;"></div>
+                        <div style="height:3px; background:#E5E7EB; width:85%; border-radius:1px;"></div>
+                    </div>
+                    """,
+                },
+                {
+                    "col": t_col3,
+                    "name": "Yönetici",
+                    "display": t("Yönetici", "Executive"),
+                    "desc": t(
+                        "Koyu başlık şeridiyle güçlü ve prestijli görünüm.",
+                        "Strong, prestigious look with a dark header banner.",
+                    ),
+                    "preview_html": """
+                    <div style="background:#FFFFFF; border-radius:8px; height:210px; color:#1E293B; font-family:sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
+                        <div style="background:#0F172A; color:#FFFFFF; padding:10px 12px; margin-bottom:8px;">
+                            <div style="font-size:11px; font-weight:800; letter-spacing:0.6px;">AD SOYAD</div>
+                            <div style="font-size:6.5px; color:#93C5FD; margin-top:1px;">PROJE YÖNETİCİSİ / ANALİST</div>
+                        </div>
+                        <div style="padding:0 12px;">
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid #0F172A; padding-left:4px; margin-bottom:4px;">YÖNETİCİ ÖZETİ</div>
+                            <div style="height:4px; background:#CBD5E1; width:96%; border-radius:2px; margin-bottom:3px;"></div>
+                            <div style="height:4px; background:#CBD5E1; width:84%; border-radius:2px; margin-bottom:9px;"></div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid #0F172A; padding-left:4px; margin-bottom:4px;">KARİYER GEÇMİŞİ</div>
+                            <div style="height:4.5px; background:#334155; width:65%; border-radius:2px; margin-bottom:2px;"></div>
+                            <div style="height:3px; background:#E2E8F0; width:92%; border-radius:2px; margin-bottom:2px;"></div>
+                            <div style="height:3px; background:#E2E8F0; width:78%; border-radius:2px; margin-bottom:9px;"></div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid #0F172A; padding-left:4px; margin-bottom:4px;">EĞİTİM &amp; SERTİFİKA</div>
+                            <div style="height:4px; background:#475569; width:58%; border-radius:2px; margin-bottom:2px;"></div>
+                            <div style="height:3px; background:#CBD5E1; width:45%; border-radius:2px;"></div>
+                        </div>
+                    </div>
+                    """,
+                },
+            ]
+
+            for tm in templates_meta:
+                is_selected = style == tm["name"]
+                border_color = "#2563EB" if is_selected else "rgba(148,163,184,0.3)"
+                with tm["col"]:
+                    st.markdown(
+                        f'<div style="border:2px solid {border_color}; border-radius:12px; padding:8px; background:rgba(15,23,42,0.08); margin-bottom:6px;">'
+                        f'{tm["preview_html"]}'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(f"**{tm['display']}**")
+                    st.caption(tm["desc"])
+                    if st.button(
+                        t("✓ Seçili", "✓ Selected")
+                        if is_selected
+                        else t("Bu Şablonu Seç", "Select Template"),
+                        key=f"tpl_select_{tm['name']}",
+                        type="primary" if is_selected else "secondary",
+                        use_container_width=True,
+                    ):
+                        st.session_state["builder_style"] = tm["name"]
+                        st.rerun()
 
             st.write("")
             if "last_cv_text" in st.session_state:
