@@ -537,6 +537,45 @@ if st.session_state["app_mode"] == "builder":
                     "Step 2: Personal Info & Professional Summary",
                 )
             )
+            # --- STANDART CV FOTOĞRAFI (3:4 VESİKALIK) ---
+            p_col1, p_col2 = st.columns([1.2, 3])
+            with p_col1:
+                if st.session_state.get("cv_photo_bytes"):
+                    st.image(
+                        st.session_state["cv_photo_bytes"],
+                        width=120,
+                        caption=t("CV Fotoğrafı", "Resume Photo"),
+                    )
+                    if st.button(
+                        t("🗑️ Fotoğrafı Kaldır", "🗑️ Remove Photo"),
+                        key="remove_cv_photo",
+                        use_container_width=True,
+                    ):
+                        st.session_state.pop("cv_photo_bytes", None)
+                        st.rerun()
+                else:
+                    st.info(
+                        t(
+                            "Önerilen boyut:\n3:4 Vesikalık\n(JPG / PNG)",
+                            "Recommended:\n3:4 Portrait\n(JPG / PNG)",
+                        )
+                    )
+
+            with p_col2:
+                uploaded_photo = st.file_uploader(
+                    t(
+                        "📸 Vesikalık Fotoğraf Ekle (İsteğe Bağlı)",
+                        "📸 Upload Profile Photo (Optional)",
+                    ),
+                    type=["png", "jpg", "jpeg"],
+                    key="cv_photo_uploader",
+                    help=t(
+                        "Standart CV fotoğrafı (3:4 oranında, net ve sade arka planlı) önerilir.",
+                        "Standard 3:4 portrait with a clean background is recommended.",
+                    ),
+                )
+                if uploaded_photo is not None:
+                    st.session_state["cv_photo_bytes"] = uploaded_photo.getvalue()
             tpl["full_name"] = st.text_input(
                 t("Ad Soyad *", "Full Name *"), value=tpl.get("full_name", "")
             )
@@ -767,7 +806,7 @@ if st.session_state["app_mode"] == "builder":
             ):
                 st.session_state["builder_step"] = 2
                 st.rerun()
-            templated_pdf_bytes = generate_templated_cv_pdf(tpl, style)
+            templated_pdf_bytes = generate_templated_cv_pdf(tpl, style, photo_bytes=st.session_state.get("cv_photo_bytes"))
             d2.download_button(
                 label=t(
                     f"📥 Profesyonel CV İndir ({style} PDF)",

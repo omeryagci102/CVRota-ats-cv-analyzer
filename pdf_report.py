@@ -488,7 +488,7 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
 
     return bytes(pdf.output())
 def generate_templated_cv_pdf(
-    template: dict, style: str = "Modern Klasik"
+    template: dict, style: str = "Modern Klasik",photo_bytes: bytes = None
 ) -> bytes:
     """
     Yapısal CV verisini (template dict) seçilen şablona göre
@@ -502,6 +502,19 @@ def generate_templated_cv_pdf(
     pdf.set_top_margin(12)
     pdf.set_auto_page_break(auto=True, margin=12)
     pdf.add_page()
+    if photo_bytes:
+     
+     import tempfile, os
+    # Standart CV vesikalık boyutu: 24mm x 32mm (3:4 oran)
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
+        tmp.write(photo_bytes)
+        tmp_path = tmp.name
+    try:
+        # Sağ üst köşeye (A4 genişlik 210mm -> x=171mm, y=12mm)
+        pdf.image(tmp_path, x=171, y=12, w=24, h=32)
+    finally:
+        os.remove(tmp_path)
+
 
     # Şablon Renk Paletleri (R, G, B)
     if style == "Minimalist Teknik":
