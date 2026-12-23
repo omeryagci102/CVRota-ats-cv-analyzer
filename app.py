@@ -28,7 +28,7 @@ st.set_page_config(
 if "lang" not in st.session_state:
     st.session_state["lang"] = "tr"
 
-_, lang_col = st.columns([5, 1.2])
+_, lang_col = st.columns([4, 2])
 with lang_col:
     selected_lang = st.radio(
         "Dil / Language",
@@ -195,7 +195,7 @@ st.markdown(
     """
 <style>
     .block-container {
-        padding-top: 2.2rem;
+        padding-top: 5rem;
         padding-bottom: 2.5rem;
     }
     .hero-banner {
