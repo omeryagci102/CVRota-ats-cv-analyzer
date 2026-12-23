@@ -296,6 +296,242 @@ def _lower_for_mode(text: str, is_unicode: bool) -> str:
     return tr_lower(cleaned) if is_unicode else cleaned.lower()
 
 
+def _estimate_lines(pdf: FPDF, text: str, max_w: float) -> int:
+    """Metnin verilen genişlikte kaç satır kaplayacağını fpdf2 sürümünden bağımsız tahmin eder."""
+    if not text:
+        return 0
+    if max_w <= 1:
+        return 1
+    try:
+        lines = pdf.multi_cell(max_w, 5, text, dry_run=True, output="LINES")
+        return max(1, len(lines))
+    except TypeError:
+        try:
+            lines = pdf.multi_cell(max_w, 5, text, split_only=True)
+            return max(1, len(lines))
+        except Exception:
+            words = text.split()
+            line_count = 1
+            cur_w = 0.0
+            space_w = pdf.get_string_width(" ")
+            for w in words:
+                ww = pdf.get_string_width(w)
+                if cur_w > 0 and cur_w + space_w + ww > max_w:
+                    line_count += 1
+                    cur_w = ww
+                else:
+                    cur_w = ww if cur_w == 0 else cur_w + space_w + ww
+            return line_count
+
+
+def _draw_pill_box(
+    pdf: FPDF, x: float, y: float, w: float, h: float, radius: float = 1.6
+):
+    """Yuvarlatılmış etiket kutusu çizer; eski fpdf2 sürümünde düz köşeye döner."""
+    try:
+        pdf.rect(
+            x, y, w, h, style="FD", round_corners=True, corner_radius=radius
+        )
+    except TypeError:
+        pdf.rect(x, y, w, h, style="FD")
+
+
+def _draw_bullet_item(
+    pdf: FPDF,
+    font_name: str,
+    is_unicode: bool,
+    text: str,
+    start_x: float,
+    total_w: float,
+    line_h: float = 4.9,
+    font_size: float = 9.4,
+):
+    """Gerçek madde imi (•) ve asılı girinti (hanging indent) ile madde çizer."""
+    cleaned = clean_text(text, is_unicode)
+    if not cleaned:
+        return
+    bullet = "•" if is_unicode else "-"
+    indent_w = 4.0
+
+    pdf.set_font(font_name, "", font_size)
+    pdf.set_text_color(30, 41, 59)
+    if pdf.get_y() + line_h > pdf.page_break_trigger:
+        pdf.add_page()
+
+    y_before = pdf.get_y()
+    pdf.set_xy(start_x, y_before)
+    pdf.cell(indent_w, line_h, bullet)
+    pdf.set_xy(start_x + indent_w, y_before)
+    pdf.multi_cell(total_w - indent_w, line_h, cleaned, align="L")
+
+
+def _draw_title_with_date(
+    pdf: FPDF,
+    font_name: str,
+    is_unicode: bool,
+    left_text: str,
+    dates: str,
+    margin: float,
+    total_w: float,
+    primary_color: tuple,
+    muted_color: tuple,
+    title_size: float = 10.2,
+    date_size: float = 9.0,
+    line_h: float = 5.3,
+):
+    """
+    Başlık ve tarih bilgisini dinamik genişlikle yerleştirir.
+    Uzun pozisyon/okul adları tarihle çarpışmadan alt satıra sarar.
+    """
+    start_y = pdf.get_y()
+    left_clean = clean_text(left_text, is_unicode)
+    dates_clean = clean_text(dates, is_unicode) if dates else ""
+
+    if dates_clean:
+        pdf.set_font(font_name, "I", date_size)
+        date_w = min(pdf.get_string_width(dates_clean) + 2.0, total_w * 0.36)
+        gap = 5.0
+        left_w = total_w - date_w - gap
+
+        # Sağdaki tarih (ilk satır üst hizasında, sağa yaslı)
+        pdf.set_xy(margin + total_w - date_w, start_y)
+        pdf.set_text_color(*muted_color)
+        pdf.multi_cell(date_w, line_h, dates_clean, align="R")
+        end_date_y = pdf.get_y()
+
+        # Soldaki başlık (gerekirse alt satıra iner, tarihe değmez)
+        pdf.set_xy(margin, start_y)
+        pdf.set_text_color(*primary_color)
+        pdf.set_font(font_name, "B", title_size)
+        pdf.multi_cell(left_w, line_h, left_clean, align="L")
+        end_left_y = pdf.get_y()
+
+        pdf.set_y(max(end_left_y, end_date_y))
+    else:
+        pdf.set_xy(margin, start_y)
+        pdf.set_text_color(*primary_color)
+        pdf.set_font(font_name, "B", title_size)
+        pdf.multi_cell(total_w, line_h, left_clean, align="L")
+
+
+def _draw_skill_pills(
+    pdf: FPDF,
+    font_name: str,
+    is_unicode: bool,
+    skills_text: str,
+    margin: float,
+    max_w: float,
+    accent: tuple,
+    minimal_mode: bool = False,
+):
+    """Yetkinlikleri yumuşak renkli, ATS uyumlu gerçek metin etiketleri (pill) halinde çizer."""
+    tokens = []
+    for part in re.split(r"[,;\n|•]+", skills_text):
+        tok = part.strip().lstrip("-*• ").strip()
+        if tok:
+            tokens.append(clean_text(tok, is_unicode))
+    if not tokens:
+        return
+
+    if minimal_mode:
+        pill_bg = (241, 245, 249)
+        pill_border = (203, 213, 225)
+        pill_text = (30, 41, 59)
+    else:
+        pill_bg = tuple(int(c * 0.09 + 255 * 0.91) for c in accent)
+        pill_border = tuple(int(c * 0.28 + 255 * 0.72) for c in accent)
+        pill_text = accent
+
+    pdf.set_font(font_name, "B", 8.5)
+    pad_x = 3.2
+    pill_h = 6.0
+    gap_x = 2.2
+    gap_y = 2.2
+
+    cur_x = margin
+    cur_y = pdf.get_y()
+    row_has_pill = False
+    pdf.set_line_width(0.25)
+
+    for tok in tokens:
+        pill_w = pdf.get_string_width(tok) + (pad_x * 2)
+
+        if pill_w > max_w:
+            if row_has_pill:
+                cur_y += pill_h + gap_y
+                cur_x = margin
+                row_has_pill = False
+            line_count = _estimate_lines(pdf, tok, max_w - (pad_x * 2))
+            box_h = max(pill_h, line_count * 4.8 + 1.5)
+            if cur_y + box_h > pdf.page_break_trigger:
+                pdf.add_page()
+                cur_y = pdf.get_y()
+            pdf.set_fill_color(*pill_bg)
+            pdf.set_draw_color(*pill_border)
+            pdf.set_text_color(*pill_text)
+            pdf.set_xy(margin, cur_y)
+            pdf.multi_cell(max_w, 4.8, tok, border=1, fill=True, align="L")
+            cur_y = pdf.get_y() + gap_y
+            cur_x = margin
+            continue
+
+        if row_has_pill and (cur_x + pill_w) > (margin + max_w):
+            cur_x = margin
+            cur_y += pill_h + gap_y
+            row_has_pill = False
+
+        if cur_y + pill_h > pdf.page_break_trigger:
+            pdf.add_page()
+            cur_y = pdf.get_y()
+            cur_x = margin
+            row_has_pill = False
+
+        pdf.set_fill_color(*pill_bg)
+        pdf.set_draw_color(*pill_border)
+        pdf.set_text_color(*pill_text)
+        _draw_pill_box(pdf, cur_x, cur_y, pill_w, pill_h, radius=1.6)
+        pdf.set_xy(cur_x, cur_y)
+        pdf.cell(pill_w, pill_h, tok, align="C")
+        cur_x += pill_w + gap_x
+        row_has_pill = True
+
+    pdf.set_y((cur_y + pill_h + 2.0) if row_has_pill else (cur_y + 1.0))
+    pdf.set_line_width(0.2)
+    pdf.set_draw_color(203, 213, 225)
+
+
+class _TemplatedCVPDF(FPDF):
+    """2+ sayfalık CV'lerde sağ altta 'Sayfa X / Y' numarası gösteren özel FPDF sınıfı."""
+
+    def __init__(
+        self,
+        show_page_numbers: bool = False,
+        total_pages: int = 1,
+        footer_font: str = "Helvetica",
+        footer_margin: float = 14,
+    ):
+        super().__init__()
+        self._show_page_numbers = show_page_numbers
+        self._total_pages = total_pages
+        self._footer_font = footer_font
+        self._footer_margin = footer_margin
+
+    def footer(self):
+        if not self._show_page_numbers or self._total_pages <= 1:
+            return
+        with self.local_context():
+            self.set_y(-10)
+            self.set_x(self._footer_margin)
+            self.set_font(self._footer_font, "", 8.0)
+            self.set_text_color(100, 116, 139)
+            self.cell(
+                self.epw,
+                5,
+                f"Sayfa {self.page_no()} / {self._total_pages}",
+                align="R",
+            )
+
+
 def generate_diff_cv_pdf(original_text: str, edited_text: str) -> bytes:
     """
     Orijinal CV metni ile düzenlenmiş CV metnini karşılaştırır;
@@ -765,27 +1001,28 @@ def generate_clean_cv_pdf(cv_markdown_text: str) -> bytes:
     return bytes(pdf.output())
 
 
-def generate_templated_cv_pdf(
+def _render_templated_cv_pdf(
     template: dict,
-    style: str = "Modern Klasik",
-    photo_bytes: bytes = None,
-    accent_color: str = "Lacivert",
-) -> bytes:
-    """
-    Yapısal CV verisini (template dict) seçilen şablona
-    ('Modern Klasik', 'Minimalist Teknik', 'Yönetici') ve
-    seçilen ana renge ('Lacivert', 'Petrol Yeşili', 'Bordo', 'Antrasit') göre
-    gerçek Türkçe karakter destekli profesyonel bir A4 PDF CV olarak üretir.
-    Fotoğraf yüklendiyse otomatik 3:4 oranında kırpıp sol üst köşeye çerçeveyle
-    yerleştirir ve tüm başlık/iletişim yazılarını fotoğrafın sağına kaydırır.
-    """
-    pdf = FPDF()
-    font_name, is_unicode = _setup_unicode_font(pdf)
+    style: str,
+    processed_photo: bytes,
+    accent_color: str,
+    show_page_numbers: bool,
+    total_pages: int,
+) -> _TemplatedCVPDF:
+    """Seçilen şablona ve renge göre tek geçişli A4 CV PDF nesnesi oluşturur."""
     margin = 14
+    pdf = _TemplatedCVPDF(
+        show_page_numbers=show_page_numbers,
+        total_pages=total_pages,
+        footer_margin=margin,
+    )
+    font_name, is_unicode = _setup_unicode_font(pdf)
+    pdf._footer_font = font_name
+
     pdf.set_left_margin(margin)
     pdf.set_right_margin(margin)
     pdf.set_top_margin(12)
-    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
 
     # Kullanıcının seçebileceği kurumsal vurgu renkleri (R, G, B)
@@ -796,26 +1033,17 @@ def generate_templated_cv_pdf(
         "Antrasit": (51, 65, 85),
     }
     accent = color_palettes.get(accent_color, (30, 58, 138))
-    primary = (15, 23, 42)   # Başlıklar için koyu ana renk
-    muted = (71, 85, 105)    # Tarih ve alt metinler için gri ton
+    primary = (15, 23, 42)
+    muted = (71, 85, 105)
 
-    # Şablon yapısını belirle
-    if style == "Minimalist Teknik":
-        use_banner = False
-        use_sidebar_stripe = False
-    elif style == "Yönetici":
-        use_banner = False
-        use_sidebar_stripe = True
-    else:  # Modern Klasik
-        use_banner = True
-        use_sidebar_stripe = False
+    # 1. Adım kartları, 6. Adım canlı önizleme ve PDF için birebir uyumlu 3 şablon:
+    # - Modern Klasik: Beyaz sade üst başlık, altında vurgu renkli çizgi, renkli etiket yetkinlikler
+    # - Minimalist Teknik: Sade/ortalı üst başlık, ince çizgiler, bol nefes alanı, nötr etiketler
+    # - Yönetici: Üstte renkli kalın şerit (banner), sol vurgu çubuklu koyu bölüm başlıkları
+    is_executive = style == "Yönetici"
+    is_minimal = style == "Minimalist Teknik"
+    use_banner = is_executive
 
-    # İsteğe bağlı sol vurgu şeridi (Yönetici şablonu)
-    if use_sidebar_stripe:
-        pdf.set_fill_color(*accent)
-        pdf.rect(0, 0, 5, 297, "F")
-
-    # --- ÜST BAŞLIK (AD, UNVAN, İLETİŞİM) ---
     full_name = _upper_for_mode(template.get("full_name", ""), is_unicode) or "AD SOYAD"
     title = clean_text(template.get("title", ""), is_unicode)
 
@@ -826,84 +1054,101 @@ def generate_templated_cv_pdf(
             contact_items.append(clean_text(val, is_unicode))
     contact_line = "  |  ".join(contact_items)
 
-    # Fotoğraf sol üstte olacağı için metin başlangıç noktasını (text_x) sağa kaydır
     photo_w = 21
     photo_h = 28
-    photo_x = margin  # Sol üst köşe (margin = 14)
-    if photo_bytes:
-        text_x = margin + photo_w + 6  # Fotoğraf + 6mm boşluk
+    photo_x = margin
+    if processed_photo:
+        text_x = margin + photo_w + 6
         header_w = (210 - margin) - text_x
     else:
         text_x = margin
         header_w = pdf.epw
 
+    # Metin satır sayılarını önceden hesaplayarak banner/başlık taşmasını önle
+    name_size = 19 if use_banner else 20
+    title_size = 10.8 if use_banner else 11.0
+    contact_size = 8.7
+
+    pdf.set_font(font_name, "B", name_size)
+    name_lines = _estimate_lines(pdf, full_name, header_w)
+
+    title_lines = 0
+    if title:
+        pdf.set_font(font_name, "" if use_banner else "B", title_size)
+        title_lines = _estimate_lines(pdf, title, header_w)
+
+    contact_lines = 0
+    if contact_line:
+        pdf.set_font(font_name, "", contact_size)
+        contact_lines = _estimate_lines(pdf, contact_line, header_w)
+
+    name_block_h = name_lines * 8.2
+    title_block_h = (title_lines * 5.8 + 0.5) if title else 0
+    contact_block_h = (contact_lines * 4.7 + 1.0) if contact_line else 0
+    text_block_h = name_block_h + title_block_h + contact_block_h
+
     if use_banner:
+        content_h = max(text_block_h, photo_h if processed_photo else 0)
+        banner_h = max(36, content_h + 14)
+        photo_y = (banner_h - photo_h) / 2
+        text_start_y = (banner_h - text_block_h) / 2
+        align_mode = "L" if processed_photo else "C"
+
         pdf.set_fill_color(*accent)
-        pdf.rect(0, 0, 210, 38, "F")
+        pdf.rect(0, 0, 210, banner_h, "F")
         pdf.set_text_color(255, 255, 255)
-        pdf.set_xy(text_x, 8)
-        pdf.set_font(font_name, "B", 19)
-        pdf.cell(
-            header_w,
-            8,
-            full_name,
-            ln=True,
-            align="L" if photo_bytes else "C",
-        )
+        pdf.set_xy(text_x, text_start_y)
+        pdf.set_font(font_name, "B", name_size)
+        pdf.multi_cell(header_w, 8.2, full_name, align=align_mode)
         if title:
-            pdf.set_font(font_name, "", 11)
+            pdf.set_y(pdf.get_y() + 0.5)
             pdf.set_x(text_x)
-            pdf.cell(
-                header_w,
-                6,
-                title,
-                ln=True,
-                align="L" if photo_bytes else "C",
-            )
+            pdf.set_font(font_name, "", title_size)
+            pdf.multi_cell(header_w, 5.8, title, align=align_mode)
         if contact_line:
-            pdf.set_font(font_name, "", 8.8)
+            pdf.set_y(pdf.get_y() + 1.0)
             pdf.set_x(text_x)
-            pdf.multi_cell(
-                header_w,
-                5,
-                contact_line,
-                align="L" if photo_bytes else "C",
-            )
-        pdf.set_y(43)
+            pdf.set_font(font_name, "", contact_size)
+            pdf.multi_cell(header_w, 4.7, contact_line, align=align_mode)
+        pdf.set_y(banner_h + 5)
     else:
+        top_y = 13 if is_minimal else 12
+        content_h = max(text_block_h, photo_h if processed_photo else 0)
+        photo_y = top_y + (content_h - photo_h) / 2
+        text_start_y = top_y + (content_h - text_block_h) / 2
+        align_mode = "C" if (is_minimal and not processed_photo) else "L"
+
+        pdf.set_xy(text_x, text_start_y)
         pdf.set_text_color(*primary)
-        pdf.set_font(font_name, "B", 20)
-        pdf.set_xy(text_x, 12)
-        pdf.cell(header_w, 9, full_name, ln=True, align="L")
+        pdf.set_font(font_name, "B", name_size)
+        pdf.multi_cell(header_w, 8.2, full_name, align=align_mode)
         if title:
-            pdf.set_text_color(*accent)
-            pdf.set_font(font_name, "B", 11)
+            pdf.set_y(pdf.get_y() + 0.5)
             pdf.set_x(text_x)
-            pdf.cell(header_w, 6, title, ln=True, align="L")
+            pdf.set_text_color(*muted if is_minimal else accent)
+            pdf.set_font(font_name, "" if is_minimal else "B", title_size)
+            pdf.multi_cell(header_w, 5.8, title, align=align_mode)
         if contact_line:
-            pdf.set_text_color(*muted)
-            pdf.set_font(font_name, "", 9)
+            pdf.set_y(pdf.get_y() + 1.0)
             pdf.set_x(text_x)
-            pdf.multi_cell(header_w, 5, contact_line)
-        pdf.ln(2)
-        if photo_bytes and pdf.get_y() < 41:
-            pdf.set_y(41)
-        y = pdf.get_y()
+            pdf.set_text_color(*muted)
+            pdf.set_font(font_name, "", contact_size)
+            pdf.multi_cell(header_w, 4.7, contact_line, align=align_mode)
+
+        line_y = top_y + content_h + 4
         pdf.set_draw_color(*accent)
-        pdf.set_line_width(0.6)
-        pdf.line(margin, y, 210 - margin, y)
+        pdf.set_line_width(0.45 if is_minimal else 0.7)
+        pdf.line(margin, line_y, 210 - margin, line_y)
         pdf.set_line_width(0.2)
-        pdf.ln(4)
+        pdf.set_y(line_y + (5 if is_minimal else 4))
 
     # --- STANDART 3:4 VESİKALIK FOTOĞRAF (Sol Üst Köşe, Otomatik Kırpılmış) ---
-    if photo_bytes:
-        processed_photo = prepare_cv_photo_bytes(photo_bytes)
+    if processed_photo:
         suffix = _detect_image_suffix(processed_photo)
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
             tmp.write(processed_photo)
             tmp_path = tmp.name
         try:
-            photo_y = 5 if use_banner else 10
             pdf.set_fill_color(255, 255, 255)
             if use_banner:
                 pdf.set_draw_color(255, 255, 255)
@@ -923,26 +1168,63 @@ def generate_templated_cv_pdf(
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
 
-    def _section_header(sec_title: str):
-        pdf.ln(2)
-        pdf.set_x(margin)
-        pdf.set_text_color(*accent)
-        pdf.set_font(font_name, "B", 11)
-        pdf.cell(pdf.epw, 6, _upper_for_mode(sec_title, is_unicode), ln=True)
-        y_pos = pdf.get_y()
-        pdf.set_draw_color(203, 213, 225)
-        pdf.line(margin, y_pos, 210 - margin, y_pos)
-        pdf.ln(2)
+    def _ensure_space(needed_mm: float):
+        if pdf.get_y() > 24 and (pdf.get_y() + needed_mm) > pdf.page_break_trigger:
+            pdf.add_page()
+
+    def _section_header(sec_title: str, min_content_h: float = 16.0):
+        top_pad = 3.5 if is_minimal else 2.5
+        # Yetim başlık koruması: başlık + en az ilk içerik satırı sığmıyorsa yeni sayfaya geç
+        _ensure_space(top_pad + 8.5 + min_content_h)
+
+        pdf.ln(top_pad)
+        y_head = pdf.get_y()
+        heading_txt = _upper_for_mode(sec_title, is_unicode)
+
+        if is_executive:
+            pdf.set_fill_color(*accent)
+            pdf.rect(margin, y_head + 0.8, 1.4, 4.4, "F")
+            pdf.set_xy(margin + 3.4, y_head)
+            pdf.set_text_color(*primary)
+            pdf.set_font(font_name, "B", 10.8)
+            pdf.cell(pdf.epw - 3.4, 6, heading_txt, ln=True)
+            y_pos = pdf.get_y() + 0.4
+            pdf.set_draw_color(203, 213, 225)
+            pdf.set_line_width(0.25)
+            pdf.line(margin, y_pos, 210 - margin, y_pos)
+            pdf.set_line_width(0.2)
+            pdf.set_y(y_pos + 2.5)
+        elif is_minimal:
+            pdf.set_xy(margin, y_head)
+            pdf.set_text_color(*accent)
+            pdf.set_font(font_name, "B", 10.0)
+            pdf.cell(pdf.epw, 5.8, heading_txt, ln=True)
+            y_pos = pdf.get_y() + 0.2
+            pdf.set_draw_color(148, 163, 184)
+            pdf.set_line_width(0.2)
+            pdf.line(margin, y_pos, 210 - margin, y_pos)
+            pdf.set_y(y_pos + 2.8)
+        else:
+            pdf.set_xy(margin, y_head)
+            pdf.set_text_color(*accent)
+            pdf.set_font(font_name, "B", 10.8)
+            pdf.cell(pdf.epw, 6, heading_txt, ln=True)
+            y_pos = pdf.get_y() + 0.3
+            pdf.set_draw_color(203, 213, 225)
+            pdf.set_line_width(0.25)
+            pdf.line(margin, y_pos, 210 - margin, y_pos)
+            pdf.set_line_width(0.2)
+            pdf.set_y(y_pos + 2.5)
 
     # --- ÖZET ---
     summary = str(template.get("summary") or "").strip()
     if summary:
-        _section_header("Özet")
+        _section_header("Özet", min_content_h=14.0)
         pdf.set_text_color(30, 41, 59)
-        pdf.set_font(font_name, "", 9.8)
+        pdf.set_font(font_name, "", 9.6)
         pdf.set_x(margin)
-        pdf.multi_cell(pdf.epw, 5.2, clean_text(summary, is_unicode))
-        pdf.ln(1)
+        pdf.multi_cell(pdf.epw, 5.1, clean_text(summary, is_unicode))
+        pdf.ln(1.5)
 
     # --- DENEYİM ---
     experiences = template.get("experience") or []
@@ -952,37 +1234,44 @@ def generate_templated_cv_pdf(
         if isinstance(e, dict) and (e.get("role") or e.get("company"))
     ]
     if valid_exp:
-        _section_header("Deneyim")
+        _section_header("Deneyim", min_content_h=20.0)
         for exp in valid_exp:
-            role = clean_text(exp.get("role", ""), is_unicode)
-            company = clean_text(exp.get("company", ""), is_unicode)
-            dates = clean_text(exp.get("dates", ""), is_unicode)
+            role = str(exp.get("role") or "").strip()
+            company = str(exp.get("company") or "").strip()
+            dates = str(exp.get("dates") or "").strip()
             header_left = (
                 f"{role} - {company}" if (role and company) else (role or company)
             )
-
-            pdf.set_x(margin)
-            pdf.set_text_color(*primary)
-            pdf.set_font(font_name, "B", 10.2)
-            if dates:
-                pdf.cell(pdf.epw * 0.72, 5.5, header_left)
-                pdf.set_text_color(*muted)
-                pdf.set_font(font_name, "I", 9.2)
-                pdf.cell(pdf.epw * 0.28, 5.5, dates, ln=True, align="R")
-            else:
-                pdf.cell(pdf.epw, 5.5, header_left, ln=True)
-
-            bullets = str(exp.get("bullets") or "").splitlines()
-            pdf.set_text_color(30, 41, 59)
-            pdf.set_font(font_name, "", 9.5)
-            for b in bullets:
+            _ensure_space(16.0)
+            _draw_title_with_date(
+                pdf=pdf,
+                font_name=font_name,
+                is_unicode=is_unicode,
+                left_text=header_left,
+                dates=dates,
+                margin=margin,
+                total_w=pdf.epw,
+                primary_color=primary,
+                muted_color=muted,
+                title_size=10.1,
+                date_size=9.0,
+                line_h=5.3,
+            )
+            pdf.ln(0.6)
+            for b in str(exp.get("bullets") or "").splitlines():
                 b_clean = b.strip().lstrip("-*• ").strip()
                 if b_clean:
-                    pdf.set_x(margin + 3)
-                    pdf.multi_cell(
-                        pdf.epw - 3, 5, clean_text(f"- {b_clean}", is_unicode)
+                    _draw_bullet_item(
+                        pdf=pdf,
+                        font_name=font_name,
+                        is_unicode=is_unicode,
+                        text=b_clean,
+                        start_x=margin + 2.0,
+                        total_w=pdf.epw - 2.0,
+                        line_h=4.9,
+                        font_size=9.4,
                     )
-            pdf.ln(2)
+            pdf.ln(2.5 if is_minimal else 2.0)
 
     # --- EĞİTİM ---
     educations = template.get("education") or []
@@ -992,83 +1281,147 @@ def generate_templated_cv_pdf(
         if isinstance(ed, dict) and (ed.get("school") or ed.get("degree"))
     ]
     if valid_edu:
-        _section_header("Eğitim")
+        _section_header("Eğitim", min_content_h=16.0)
         for ed in valid_edu:
-            degree = clean_text(ed.get("degree", ""), is_unicode)
-            school = clean_text(ed.get("school", ""), is_unicode)
-            dates = clean_text(ed.get("dates", ""), is_unicode)
-            details = clean_text(ed.get("details", ""), is_unicode)
+            degree = str(ed.get("degree") or "").strip()
+            school = str(ed.get("school") or "").strip()
+            dates = str(ed.get("dates") or "").strip()
+            details = str(ed.get("details") or "").strip()
+            left_text = school if school else degree
 
-            pdf.set_x(margin)
-            pdf.set_text_color(*primary)
-            pdf.set_font(font_name, "B", 10)
-            left_text = f"{school}" if school else degree
-            if dates:
-                pdf.cell(pdf.epw * 0.72, 5.2, left_text)
-                pdf.set_text_color(*muted)
-                pdf.set_font(font_name, "I", 9.2)
-                pdf.cell(pdf.epw * 0.28, 5.2, dates, ln=True, align="R")
-            else:
-                pdf.cell(pdf.epw, 5.2, left_text, ln=True)
-
+            _ensure_space(15.0)
+            _draw_title_with_date(
+                pdf=pdf,
+                font_name=font_name,
+                is_unicode=is_unicode,
+                left_text=left_text,
+                dates=dates,
+                margin=margin,
+                total_w=pdf.epw,
+                primary_color=primary,
+                muted_color=muted,
+                title_size=10.0,
+                date_size=9.0,
+                line_h=5.2,
+            )
             if degree and school:
                 pdf.set_x(margin)
                 pdf.set_text_color(30, 41, 59)
-                pdf.set_font(font_name, "", 9.5)
-                pdf.multi_cell(pdf.epw, 5, degree)
+                pdf.set_font(font_name, "", 9.4)
+                pdf.multi_cell(pdf.epw, 4.9, clean_text(degree, is_unicode))
             if details:
                 pdf.set_x(margin)
                 pdf.set_text_color(*muted)
-                pdf.set_font(font_name, "I", 9.2)
-                pdf.multi_cell(pdf.epw, 4.8, details)
-            pdf.ln(1.5)
+                pdf.set_font(font_name, "I", 9.0)
+                pdf.multi_cell(pdf.epw, 4.7, clean_text(details, is_unicode))
+            pdf.ln(2.2 if is_minimal else 1.8)
 
     # --- PROJELER ---
     projects = template.get("projects") or []
     valid_proj = [p for p in projects if isinstance(p, dict) and p.get("name")]
     if valid_proj:
-        _section_header("Projeler")
+        _section_header("Projeler", min_content_h=16.0)
         for proj in valid_proj:
             name = clean_text(proj.get("name", ""), is_unicode)
             tech = clean_text(proj.get("tech", ""), is_unicode)
-            desc = clean_text(proj.get("description", ""), is_unicode)
+            desc = str(proj.get("description") or "").strip()
 
+            _ensure_space(14.0)
             pdf.set_x(margin)
             pdf.set_text_color(*primary)
-            pdf.set_font(font_name, "B", 10)
+            pdf.set_font(font_name, "B", 9.9)
             proj_title = f"{name}  ({tech})" if tech else name
             pdf.multi_cell(pdf.epw, 5.2, proj_title)
             if desc:
-                pdf.set_x(margin + 3)
-                pdf.set_text_color(30, 41, 59)
-                pdf.set_font(font_name, "", 9.5)
-                pdf.multi_cell(
-                    pdf.epw - 3, 5, clean_text(f"- {desc}", is_unicode)
+                pdf.ln(0.4)
+                _draw_bullet_item(
+                    pdf=pdf,
+                    font_name=font_name,
+                    is_unicode=is_unicode,
+                    text=desc,
+                    start_x=margin + 2.0,
+                    total_w=pdf.epw - 2.0,
+                    line_h=4.9,
+                    font_size=9.4,
                 )
-            pdf.ln(1.5)
+            pdf.ln(2.2 if is_minimal else 1.8)
 
-    # --- YETKİNLİKLER ---
+    # --- YETKİNLİKLER (Kutucuk / Etiket) ---
     skills = str(template.get("skills") or "").strip()
     if skills:
-        _section_header("Yetkinlikler")
-        pdf.set_text_color(30, 41, 59)
-        pdf.set_font(font_name, "", 9.6)
-        pdf.set_x(margin)
-        pdf.multi_cell(pdf.epw, 5.2, clean_text(skills, is_unicode))
-        pdf.ln(1)
+        _section_header("Yetkinlikler", min_content_h=14.0)
+        _draw_skill_pills(
+            pdf=pdf,
+            font_name=font_name,
+            is_unicode=is_unicode,
+            skills_text=skills,
+            margin=margin,
+            max_w=pdf.epw,
+            accent=accent,
+            minimal_mode=is_minimal,
+        )
 
     # --- SERTİFİKALAR ---
     certs = str(template.get("certificates") or "").strip()
     if certs:
-        _section_header("Sertifikalar ve Eğitimler")
-        pdf.set_text_color(30, 41, 59)
-        pdf.set_font(font_name, "", 9.5)
+        _section_header("Sertifikalar ve Eğitimler", min_content_h=12.0)
         for c_line in certs.splitlines():
             c_clean = c_line.strip().lstrip("-*• ").strip()
             if c_clean:
-                pdf.set_x(margin + 3)
-                pdf.multi_cell(
-                    pdf.epw - 3, 5, clean_text(f"- {c_clean}", is_unicode)
+                _draw_bullet_item(
+                    pdf=pdf,
+                    font_name=font_name,
+                    is_unicode=is_unicode,
+                    text=c_clean,
+                    start_x=margin + 2.0,
+                    total_w=pdf.epw - 2.0,
+                    line_h=4.9,
+                    font_size=9.4,
                 )
 
-    return bytes(pdf.output())
+    return pdf
+
+
+def generate_templated_cv_pdf(
+    template: dict,
+    style: str = "Modern Klasik",
+    photo_bytes: bytes = None,
+    accent_color: str = "Lacivert",
+) -> bytes:
+    """
+    Yapısal CV verisini (template dict) seçilen şablona
+    ('Modern Klasik', 'Minimalist Teknik', 'Yönetici') ve
+    seçilen ana renge ('Lacivert', 'Petrol Yeşili', 'Bordo', 'Antrasit') göre
+    profesyonel bir A4 PDF CV olarak üretir.
+    - Asılı girintili gerçek madde imleri (•)
+    - Etiket/kutucuk görünümünde ATS uyumlu yetkinlikler
+    - Çakışmayan dinamik tarih hizalaması
+    - Yetim başlık koruması ve 2+ sayfada sağ alt 'Sayfa X / Y' numarası
+    """
+    processed_photo = (
+        prepare_cv_photo_bytes(photo_bytes) if photo_bytes else None
+    )
+
+    # 1. geçiş: toplam sayfa sayısını öğren (1 sayfaysa sayfa numarası hiç basılmaz)
+    first_pass = _render_templated_cv_pdf(
+        template=template,
+        style=style,
+        processed_photo=processed_photo,
+        accent_color=accent_color,
+        show_page_numbers=False,
+        total_pages=1,
+    )
+    total_pages = first_pass.page_no()
+    if total_pages <= 1:
+        return bytes(first_pass.output())
+
+    # 2. geçiş: 2+ sayfa olduğunda sağ alta "Sayfa X / Y" numarası ekle
+    final_pass = _render_templated_cv_pdf(
+        template=template,
+        style=style,
+        processed_photo=processed_photo,
+        accent_color=accent_color,
+        show_page_numbers=True,
+        total_pages=total_pages,
+    )
+    return bytes(final_pass.output())

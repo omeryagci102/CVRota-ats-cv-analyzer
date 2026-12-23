@@ -1,5 +1,6 @@
 import base64
 import html
+import re
 from ai_analyzer import (
     analyze_cv_with_ai,
     ask_hr_assistant,
@@ -187,6 +188,16 @@ def _esc(val) -> str:
     return html.escape(str(val or "").strip())
 
 
+def _blend_hex_with_white(hex_color: str, ratio: float) -> str:
+    """pdf_report.py içindeki etiket (pill) renk karışımının birebir aynısını üretir."""
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    nr = int(r * ratio + 255 * (1 - ratio))
+    ng = int(g * ratio + 255 * (1 - ratio))
+    nb = int(b * ratio + 255 * (1 - ratio))
+    return f"#{nr:02X}{ng:02X}{nb:02X}"
+
+
 def build_cv_a4_preview_html(
     template: dict,
     style: str = "Modern Klasik",
@@ -195,7 +206,7 @@ def build_cv_a4_preview_html(
 ) -> str:
     """
     Seçilen şablon, renk paleti, fotoğraf ve form verilerini kullanarak
-    pdf_report.py içindeki A4 düzeniyle uyumlu canlı HTML önizleme üretir.
+    pdf_report.py ile birebir uyumlu canlı A4 HTML önizleme üretir.
     """
     color_hex_map = {
         "Lacivert": "#1E3A8A",
@@ -208,8 +219,9 @@ def build_cv_a4_preview_html(
     muted = "#475569"
     body_color = "#1E293B"
 
-    use_banner = style == "Modern Klasik"
-    use_sidebar_stripe = style == "Yönetici"
+    is_executive = style == "Yönetici"
+    is_minimal = style == "Minimalist Teknik"
+    use_banner = is_executive
 
     full_name = _tr_upper(str(template.get("full_name") or "").strip()) or "AD SOYAD"
     full_name_html = html.escape(full_name)
@@ -233,7 +245,7 @@ def build_cv_a4_preview_html(
             f'border:2px solid {frame_border}; background:#FFFFFF; border-radius:2px;" />'
         )
 
-    # --- ÜST BAŞLIK (pdf_report.py ile uyumlu 3 şablon yapısı) ---
+    # --- ÜST BAŞLIK (1. Adım kartları ve pdf_report.py ile birebir uyumlu) ---
     if use_banner:
         text_align = "left" if photo_html else "center"
         title_div = (
@@ -248,7 +260,7 @@ def build_cv_a4_preview_html(
             else ""
         )
         header_html = (
-            f'<div style="background:{accent}; color:#FFFFFF; padding:20px 30px; '
+            f'<div style="background:{accent}; color:#FFFFFF; padding:22px 32px; '
             f'display:flex; align-items:center; gap:18px;">'
             f'{photo_html}'
             f'<div style="flex:1; min-width:0; text-align:{text_align};">'
@@ -258,8 +270,13 @@ def build_cv_a4_preview_html(
             f'</div></div>'
         )
     else:
+        text_align = "center" if (is_minimal and not photo_html) else "left"
+        title_color = muted if is_minimal else accent
+        title_weight = "500" if is_minimal else "700"
+        header_border = f"1.5px solid {accent}" if is_minimal else f"2.2px solid {accent}"
+        top_pad = "30px 32px 12px 32px" if is_minimal else "26px 32px 12px 32px"
         title_div = (
-            f'<div style="font-size:12.5px; font-weight:700; color:{accent}; '
+            f'<div style="font-size:12.5px; font-weight:{title_weight}; color:{title_color}; '
             f'margin-top:3px;">{title_html}</div>'
             if title_html
             else ""
@@ -271,11 +288,11 @@ def build_cv_a4_preview_html(
             else ""
         )
         header_html = (
-            f'<div style="padding:26px 32px 12px 32px;">'
+            f'<div style="padding:{top_pad};">'
             f'<div style="display:flex; align-items:center; gap:18px; '
-            f'padding-bottom:12px; border-bottom:2.2px solid {accent};">'
+            f'padding-bottom:13px; border-bottom:{header_border};">'
             f'{photo_html}'
-            f'<div style="flex:1; min-width:0;">'
+            f'<div style="flex:1; min-width:0; text-align:{text_align};">'
             f'<div style="font-size:22px; font-weight:800; color:{primary}; '
             f'letter-spacing:0.5px; line-height:1.2;">{full_name_html}</div>'
             f'{title_div}{contact_div}'
@@ -284,13 +301,27 @@ def build_cv_a4_preview_html(
 
     def section_block(sec_title: str, inner_html: str) -> str:
         heading = html.escape(_tr_upper(sec_title))
-        return (
-            f'<div style="margin-bottom:14px;">'
-            f'<div style="font-size:11.5px; font-weight:800; color:{accent}; '
-            f'letter-spacing:0.6px; padding-bottom:3px; margin-bottom:7px; '
-            f'border-bottom:1px solid #CBD5E1;">{heading}</div>'
-            f'{inner_html}</div>'
-        )
+        sec_gap = "17px" if is_minimal else "14px"
+        if is_executive:
+            head_html = (
+                f'<div style="border-left:4px solid {accent}; padding-left:8px; '
+                f'font-size:11.5px; font-weight:800; color:{primary}; '
+                f'letter-spacing:0.5px; line-height:1.2; margin-bottom:4px;">{heading}</div>'
+                f'<div style="border-bottom:1px solid #CBD5E1; margin-bottom:8px;"></div>'
+            )
+        elif is_minimal:
+            head_html = (
+                f'<div style="font-size:10.8px; font-weight:700; color:{accent}; '
+                f'letter-spacing:0.8px; padding-bottom:3px; margin-bottom:8px; '
+                f'border-bottom:1px solid #94A3B8;">{heading}</div>'
+            )
+        else:
+            head_html = (
+                f'<div style="font-size:11.5px; font-weight:800; color:{accent}; '
+                f'letter-spacing:0.6px; padding-bottom:3px; margin-bottom:7px; '
+                f'border-bottom:1px solid #CBD5E1;">{heading}</div>'
+            )
+        return f'<div style="margin-bottom:{sec_gap};">{head_html}{inner_html}</div>'
 
     sections_html = []
 
@@ -324,7 +355,8 @@ def build_cv_a4_preview_html(
             )
             dates_html = (
                 f'<span style="font-size:9.8px; font-style:italic; '
-                f'color:{muted}; white-space:nowrap;">{dates}</span>'
+                f'color:{muted}; flex-shrink:0; max-width:36%; text-align:right; '
+                f'word-break:break-word;">{dates}</span>'
                 if dates
                 else ""
             )
@@ -337,20 +369,21 @@ def build_cv_a4_preview_html(
             ]
             if raw_bullets:
                 li_str = "".join(
-                    f'<li style="margin-bottom:2.5px;">{html.escape(b)}</li>'
+                    f'<li style="margin-bottom:2.8px;">{html.escape(b)}</li>'
                     for b in raw_bullets
                 )
                 bullets_html = (
-                    f'<ul style="margin:3px 0 0 16px; padding:0; font-size:10.2px; '
+                    f'<ul style="margin:3.5px 0 0 0; padding-left:17px; '
+                    f'list-style-type:disc; font-size:10.2px; '
                     f'color:{body_color}; line-height:1.45;">{li_str}</ul>'
                 )
 
             exp_items.append(
-                f'<div style="margin-bottom:9px;">'
+                f'<div style="margin-bottom:10px;">'
                 f'<div style="display:flex; justify-content:space-between; '
-                f'align-items:baseline; gap:8px;">'
-                f'<span style="font-size:11px; font-weight:700; '
-                f'color:{primary};">{header_left}</span>'
+                f'align-items:flex-start; gap:14px;">'
+                f'<span style="font-size:11px; font-weight:700; color:{primary}; '
+                f'flex:1; min-width:0; word-break:break-word;">{header_left}</span>'
                 f'{dates_html}</div>{bullets_html}</div>'
             )
         sections_html.append(section_block("Deneyim", "".join(exp_items)))
@@ -373,29 +406,30 @@ def build_cv_a4_preview_html(
 
             dates_html = (
                 f'<span style="font-size:9.8px; font-style:italic; '
-                f'color:{muted}; white-space:nowrap;">{dates}</span>'
+                f'color:{muted}; flex-shrink:0; max-width:36%; text-align:right; '
+                f'word-break:break-word;">{dates}</span>'
                 if dates
                 else ""
             )
             degree_html = (
                 f'<div style="font-size:10.2px; color:{body_color}; '
-                f'margin-top:1px;">{degree}</div>'
+                f'margin-top:1.5px;">{degree}</div>'
                 if (degree and school)
                 else ""
             )
             details_html = (
                 f'<div style="font-size:9.8px; font-style:italic; '
-                f'color:{muted}; margin-top:1px;">{details}</div>'
+                f'color:{muted}; margin-top:1.5px;">{details}</div>'
                 if details
                 else ""
             )
 
             edu_items.append(
-                f'<div style="margin-bottom:8px;">'
+                f'<div style="margin-bottom:9px;">'
                 f'<div style="display:flex; justify-content:space-between; '
-                f'align-items:baseline; gap:8px;">'
-                f'<span style="font-size:10.8px; font-weight:700; '
-                f'color:{primary};">{left_text}</span>'
+                f'align-items:flex-start; gap:14px;">'
+                f'<span style="font-size:10.8px; font-weight:700; color:{primary}; '
+                f'flex:1; min-width:0; word-break:break-word;">{left_text}</span>'
                 f'{dates_html}</div>{degree_html}{details_html}</div>'
             )
         sections_html.append(section_block("Eğitim", "".join(edu_items)))
@@ -414,28 +448,44 @@ def build_cv_a4_preview_html(
             desc = _esc(proj.get("description"))
             proj_title = f"{name} ({tech})" if tech else name
             desc_html = (
-                f'<ul style="margin:2.5px 0 0 16px; padding:0; font-size:10.2px; '
+                f'<ul style="margin:3px 0 0 0; padding-left:17px; '
+                f'list-style-type:disc; font-size:10.2px; '
                 f'color:{body_color}; line-height:1.45;"><li>{desc}</li></ul>'
                 if desc
                 else ""
             )
             proj_items.append(
-                f'<div style="margin-bottom:8px;">'
+                f'<div style="margin-bottom:9px;">'
                 f'<div style="font-size:10.8px; font-weight:700; '
-                f'color:{primary};">{proj_title}</div>'
+                f'color:{primary}; word-break:break-word;">{proj_title}</div>'
                 f'{desc_html}</div>'
             )
         sections_html.append(section_block("Projeler", "".join(proj_items)))
 
-    # 5. YETKİNLİKLER
-    skills = str(template.get("skills") or "").strip()
-    if skills:
-        skills_escaped = html.escape(skills).replace("\n", "<br/>")
+    # 5. YETKİNLİKLER (Kutucuk / Etiket)
+    raw_skills = [
+        s.strip().lstrip("-*• ").strip()
+        for s in re.split(r"[,;\n|•]+", str(template.get("skills") or ""))
+        if s.strip().lstrip("-*• ").strip()
+    ]
+    if raw_skills:
+        if is_minimal:
+            p_bg, p_border, p_color = "#F1F5F9", "#CBD5E1", "#1E293B"
+        else:
+            p_bg = _blend_hex_with_white(accent, 0.09)
+            p_border = _blend_hex_with_white(accent, 0.28)
+            p_color = accent
+        chips = "".join(
+            f'<span style="display:inline-block; background:{p_bg}; '
+            f'border:1px solid {p_border}; color:{p_color}; '
+            f'font-size:9.8px; font-weight:700; padding:3.5px 9px; '
+            f'border-radius:5px; line-height:1.25;">{html.escape(sk)}</span>'
+            for sk in raw_skills
+        )
         sections_html.append(
             section_block(
                 "Yetkinlikler",
-                f'<div style="font-size:10.3px; color:{body_color}; '
-                f'line-height:1.5;">{skills_escaped}</div>',
+                f'<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:2px;">{chips}</div>',
             )
         )
 
@@ -447,13 +497,14 @@ def build_cv_a4_preview_html(
     ]
     if raw_certs:
         cert_li = "".join(
-            f'<li style="margin-bottom:2.5px;">{html.escape(c)}</li>'
+            f'<li style="margin-bottom:2.8px;">{html.escape(c)}</li>'
             for c in raw_certs
         )
         sections_html.append(
             section_block(
                 "Sertifikalar ve Eğitimler",
-                f'<ul style="margin:2px 0 0 16px; padding:0; font-size:10.2px; '
+                f'<ul style="margin:2px 0 0 0; padding-left:17px; '
+                f'list-style-type:disc; font-size:10.2px; '
                 f'color:{body_color}; line-height:1.45;">{cert_li}</ul>',
             )
         )
@@ -468,8 +519,7 @@ def build_cv_a4_preview_html(
     else:
         body_content = "".join(sections_html)
 
-    body_pad = "18px 32px 28px 32px" if use_banner else "10px 32px 28px 32px"
-    sidebar_css = f"border-left: 11px solid {accent};" if use_sidebar_stripe else ""
+    body_pad = "18px 32px 28px 32px" if use_banner else "14px 32px 28px 32px"
 
     return f"""<!DOCTYPE html>
 <html lang="tr">
@@ -493,7 +543,6 @@ def build_cv_a4_preview_html(
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
     border-radius: 3px;
     overflow: hidden;
-    {sidebar_css}
   }}
   .a4-body {{
     padding: {body_pad};
@@ -671,6 +720,8 @@ if st.session_state["app_mode"] == "builder":
         "Antrasit": "#334155",
     }
     accent_hex = color_hex_map.get(color_name, "#1E3A8A")
+    pill_bg_hex = _blend_hex_with_white(accent_hex, 0.09)
+    pill_border_hex = _blend_hex_with_white(accent_hex, 0.28)
 
     steps_info = [
         (1, t("1. Şablon", "1. Template")),
@@ -755,34 +806,34 @@ if st.session_state["app_mode"] == "builder":
                     "name": "Modern Klasik",
                     "display": t("Modern Klasik", "Modern Classic"),
                     "desc": t(
-                        "Dengeli, kurumsal ve her sektöre uygun.",
-                        "Balanced, corporate, fits every industry.",
+                        "Beyaz sade üst başlık, renkli çizgi ve etiketli yetkinlikler.",
+                        "Clean white header, accent divider & pill skills.",
                     ),
                     "preview_html": f"""
                     <div style="background:#FFFFFF; border-radius:8px; padding:12px; height:210px; color:#1E293B; font-family:sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
                         <div style="border-bottom:2px solid {accent_hex}; padding-bottom:6px; margin-bottom:8px;">
                             <div style="font-size:11px; font-weight:800; color:#0F172A; letter-spacing:0.5px;">AD SOYAD</div>
-                            <div style="font-size:7px; color:{accent_hex}; font-weight:600;">Yönetim Bilişim Sistemleri</div>
-                            <div style="font-size:5.5px; color:#64748B; margin-top:2px;">mail@ornek.com • 05xx • İstanbul</div>
+                            <div style="font-size:7px; color:{accent_hex}; font-weight:700;">Yönetim Bilişim Sistemleri</div>
+                            <div style="font-size:5.5px; color:#64748B; margin-top:2px;">mail@ornek.com | 05xx | İstanbul</div>
                         </div>
-                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:3px;">ÖZET</div>
-                        <div style="height:4px; background:#CBD5E1; width:95%; border-radius:2px; margin-bottom:3px;"></div>
-                        <div style="height:4px; background:#CBD5E1; width:82%; border-radius:2px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:3px;">DENEYİM</div>
-                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
-                            <div style="height:4px; background:#334155; width:45%; border-radius:2px;"></div>
-                            <div style="height:4px; background:#94A3B8; width:20%; border-radius:2px;"></div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; border-bottom:0.5px solid #CBD5E1; padding-bottom:1px; margin-bottom:3px;">ÖZET</div>
+                        <div style="height:3.5px; background:#CBD5E1; width:95%; border-radius:2px; margin-bottom:2.5px;"></div>
+                        <div style="height:3.5px; background:#CBD5E1; width:82%; border-radius:2px; margin-bottom:7px;"></div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; border-bottom:0.5px solid #CBD5E1; padding-bottom:1px; margin-bottom:3px;">DENEYİM</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2.5px;">
+                            <div style="height:4px; background:#334155; width:48%; border-radius:2px;"></div>
+                            <div style="height:3.5px; background:#94A3B8; width:22%; border-radius:2px;"></div>
                         </div>
-                        <div style="height:3px; background:#E2E8F0; width:90%; border-radius:2px; margin-bottom:2px;"></div>
-                        <div style="height:3px; background:#E2E8F0; width:75%; border-radius:2px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:3px;">EĞİTİM</div>
-                        <div style="height:4px; background:#334155; width:60%; border-radius:2px; margin-bottom:3px;"></div>
-                        <div style="height:3px; background:#CBD5E1; width:40%; border-radius:2px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; margin-bottom:4px;">YETKİNLİKLER</div>
+                        <div style="font-size:5.5px; color:#475569; margin-bottom:2px;">• <span style="display:inline-block; height:3px; background:#E2E8F0; width:82%; border-radius:2px;"></span></div>
+                        <div style="font-size:5.5px; color:#475569; margin-bottom:7px;">• <span style="display:inline-block; height:3px; background:#E2E8F0; width:72%; border-radius:2px;"></span></div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; border-bottom:0.5px solid #CBD5E1; padding-bottom:1px; margin-bottom:3px;">EĞİTİM</div>
+                        <div style="height:4px; background:#334155; width:60%; border-radius:2px; margin-bottom:2.5px;"></div>
+                        <div style="height:3px; background:#CBD5E1; width:40%; border-radius:2px; margin-bottom:7px;"></div>
+                        <div style="font-size:6px; font-weight:800; color:{accent_hex}; border-bottom:0.5px solid #CBD5E1; padding-bottom:1px; margin-bottom:4px;">YETKİNLİKLER</div>
                         <div style="display:flex; gap:3px; flex-wrap:wrap;">
-                            <span style="background:#EFF6FF; color:{accent_hex}; font-size:5px; padding:2px 5px; border-radius:3px;">Python</span>
-                            <span style="background:#EFF6FF; color:{accent_hex}; font-size:5px; padding:2px 5px; border-radius:3px;">SQL</span>
-                            <span style="background:#EFF6FF; color:{accent_hex}; font-size:5px; padding:2px 5px; border-radius:3px;">Excel</span>
+                            <span style="background:{pill_bg_hex}; border:0.6px solid {pill_border_hex}; color:{accent_hex}; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">Python</span>
+                            <span style="background:{pill_bg_hex}; border:0.6px solid {pill_border_hex}; color:{accent_hex}; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">SQL</span>
+                            <span style="background:{pill_bg_hex}; border:0.6px solid {pill_border_hex}; color:{accent_hex}; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">Excel</span>
                         </div>
                     </div>
                     """,
@@ -793,26 +844,30 @@ if st.session_state["app_mode"] == "builder":
                     "display": t("Minimalist Teknik", "Minimalist Tech"),
                     "desc": t(
                         "Yazılım, veri ve mühendislik rolleri için sade çizgi.",
-                        "Clean, sharp layout for software, data & engineering.",
+                        "Clean, airy layout for software, data & engineering.",
                     ),
                     "preview_html": f"""
-                    <div style="background:#FFFFFF; border-radius:8px; padding:12px; height:210px; color:#111827; font-family:monospace; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
-                        <div style="text-align:center; border-bottom:1.5px solid {accent_hex}; padding-bottom:6px; margin-bottom:8px;">
-                            <div style="font-size:11px; font-weight:800; letter-spacing:1px;">AD SOYAD</div>
-                            <div style="font-size:5.5px; color:#4B5563; margin-top:2px;">github.com/user | linkedin.com/in/user</div>
+                    <div style="background:#FFFFFF; border-radius:8px; padding:12px; height:210px; color:#111827; font-family:sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
+                        <div style="text-align:center; border-bottom:1.5px solid {accent_hex}; padding-bottom:6px; margin-bottom:9px;">
+                            <div style="font-size:11px; font-weight:800; letter-spacing:0.8px;">AD SOYAD</div>
+                            <div style="font-size:5.5px; color:#64748B; margin-top:2px;">github.com/user | linkedin.com/in/user</div>
                         </div>
-                        <div style="font-size:6px; font-weight:700; color:{accent_hex}; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; TECH STACK</div>
-                        <div style="height:3.5px; background:#D1D5DB; width:88%; border-radius:1px; margin-bottom:2px;"></div>
-                        <div style="height:3.5px; background:#D1D5DB; width:72%; border-radius:1px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:700; color:{accent_hex}; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; PROJECTS</div>
-                        <div style="height:4px; background:#1F2937; width:50%; border-radius:1px; margin-bottom:2px;"></div>
-                        <div style="height:3px; background:#E5E7EB; width:95%; border-radius:1px; margin-bottom:2px;"></div>
-                        <div style="height:3px; background:#E5E7EB; width:80%; border-radius:1px; margin-bottom:6px;"></div>
-                        <div style="height:4px; background:#1F2937; width:45%; border-radius:1px; margin-bottom:2px;"></div>
-                        <div style="height:3px; background:#E5E7EB; width:92%; border-radius:1px; margin-bottom:8px;"></div>
-                        <div style="font-size:6px; font-weight:700; color:{accent_hex}; border-bottom:0.5px solid #9CA3AF; padding-bottom:1px; margin-bottom:4px;">&gt; EXPERIENCE</div>
-                        <div style="height:4px; background:#374151; width:55%; border-radius:1px; margin-bottom:2px;"></div>
-                        <div style="height:3px; background:#E5E7EB; width:85%; border-radius:1px;"></div>
+                        <div style="font-size:5.8px; font-weight:700; color:{accent_hex}; letter-spacing:0.5px; border-bottom:0.5px solid #94A3B8; padding-bottom:1px; margin-bottom:4px;">DENEYİM</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2.5px;">
+                            <div style="height:4px; background:#374151; width:50%; border-radius:1px;"></div>
+                            <div style="height:3.5px; background:#94A3B8; width:20%; border-radius:1px;"></div>
+                        </div>
+                        <div style="font-size:5.5px; color:#64748B; margin-bottom:2px;">• <span style="display:inline-block; height:3px; background:#E2E8F0; width:84%; border-radius:1px;"></span></div>
+                        <div style="font-size:5.5px; color:#64748B; margin-bottom:8px;">• <span style="display:inline-block; height:3px; background:#E2E8F0; width:74%; border-radius:1px;"></span></div>
+                        <div style="font-size:5.8px; font-weight:700; color:{accent_hex}; letter-spacing:0.5px; border-bottom:0.5px solid #94A3B8; padding-bottom:1px; margin-bottom:4px;">PROJELER</div>
+                        <div style="height:4px; background:#1F2937; width:45%; border-radius:1px; margin-bottom:2.5px;"></div>
+                        <div style="font-size:5.5px; color:#64748B; margin-bottom:8px;">• <span style="display:inline-block; height:3px; background:#E2E8F0; width:80%; border-radius:1px;"></span></div>
+                        <div style="font-size:5.8px; font-weight:700; color:{accent_hex}; letter-spacing:0.5px; border-bottom:0.5px solid #94A3B8; padding-bottom:1px; margin-bottom:4px;">YETKİNLİKLER</div>
+                        <div style="display:flex; gap:3px; flex-wrap:wrap;">
+                            <span style="background:#F1F5F9; border:0.6px solid #CBD5E1; color:#1E293B; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">Python</span>
+                            <span style="background:#F1F5F9; border:0.6px solid #CBD5E1; color:#1E293B; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">SQL</span>
+                            <span style="background:#F1F5F9; border:0.6px solid #CBD5E1; color:#1E293B; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">Git</span>
+                        </div>
                     </div>
                     """,
                 },
@@ -821,26 +876,31 @@ if st.session_state["app_mode"] == "builder":
                     "name": "Yönetici",
                     "display": t("Yönetici", "Executive"),
                     "desc": t(
-                        "Renkli başlık şeridiyle güçlü ve prestijli görünüm.",
-                        "Strong, prestigious look with a colored header banner.",
+                        "Renkli başlık şeridi ve sol çizgili güçlü görünüm.",
+                        "Bold colored banner & left-accent section headings.",
                     ),
                     "preview_html": f"""
                     <div style="background:#FFFFFF; border-radius:8px; height:210px; color:#1E293B; font-family:sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.12); overflow:hidden;">
-                        <div style="background:{accent_hex}; color:#FFFFFF; padding:10px 12px; margin-bottom:8px;">
+                        <div style="background:{accent_hex}; color:#FFFFFF; padding:10px 12px; margin-bottom:9px; text-align:center;">
                             <div style="font-size:11px; font-weight:800; letter-spacing:0.6px;">AD SOYAD</div>
                             <div style="font-size:6.5px; color:#E2E8F0; margin-top:1px;">PROJE YÖNETİCİSİ / ANALİST</div>
                         </div>
                         <div style="padding:0 12px;">
-                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:4px;">YÖNETİCİ ÖZETİ</div>
-                            <div style="height:4px; background:#CBD5E1; width:96%; border-radius:2px; margin-bottom:3px;"></div>
-                            <div style="height:4px; background:#CBD5E1; width:84%; border-radius:2px; margin-bottom:9px;"></div>
-                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:4px;">KARİYER GEÇMİŞİ</div>
-                            <div style="height:4.5px; background:#334155; width:65%; border-radius:2px; margin-bottom:2px;"></div>
-                            <div style="height:3px; background:#E2E8F0; width:92%; border-radius:2px; margin-bottom:2px;"></div>
-                            <div style="height:3px; background:#E2E8F0; width:78%; border-radius:2px; margin-bottom:9px;"></div>
-                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:4px;">EĞİTİM &amp; SERTİFİKA</div>
-                            <div style="height:4px; background:#475569; width:58%; border-radius:2px; margin-bottom:2px;"></div>
-                            <div style="height:3px; background:#CBD5E1; width:45%; border-radius:2px;"></div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:2px;">ÖZET</div>
+                            <div style="border-bottom:0.5px solid #CBD5E1; margin-bottom:4px;"></div>
+                            <div style="height:3.5px; background:#CBD5E1; width:96%; border-radius:2px; margin-bottom:2.5px;"></div>
+                            <div style="height:3.5px; background:#CBD5E1; width:84%; border-radius:2px; margin-bottom:8px;"></div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:2px;">DENEYİM</div>
+                            <div style="border-bottom:0.5px solid #CBD5E1; margin-bottom:4px;"></div>
+                            <div style="height:4px; background:#334155; width:62%; border-radius:2px; margin-bottom:2.5px;"></div>
+                            <div style="font-size:5.5px; color:#475569; margin-bottom:2px;">• <span style="display:inline-block; height:3px; background:#E2E8F0; width:84%; border-radius:2px;"></span></div>
+                            <div style="font-size:5.5px; color:#475569; margin-bottom:8px;">• <span style="display:inline-block; height:3px; background:#E2E8F0; width:72%; border-radius:2px;"></span></div>
+                            <div style="font-size:6px; font-weight:800; color:#0F172A; border-left:2.5px solid {accent_hex}; padding-left:4px; margin-bottom:2px;">YETKİNLİKLER</div>
+                            <div style="border-bottom:0.5px solid #CBD5E1; margin-bottom:4px;"></div>
+                            <div style="display:flex; gap:3px; flex-wrap:wrap;">
+                                <span style="background:{pill_bg_hex}; border:0.6px solid {pill_border_hex}; color:{accent_hex}; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">Liderlik</span>
+                                <span style="background:{pill_bg_hex}; border:0.6px solid {pill_border_hex}; color:{accent_hex}; font-size:5px; font-weight:700; padding:1.5px 5px; border-radius:3px;">Analitik</span>
+                            </div>
                         </div>
                     </div>
                     """,
