@@ -7,3 +7,4 @@ plotly
 fpdf2
 Pillow
 gTTS
+streamlit-analytics2
