@@ -11,6 +11,64 @@ from gtts import gTTS
 load_dotenv()
 
 
+def _strip_trailing_commas(raw: str) -> str:
+    """Metin içindeki tırnaklı ifadelere dokunmadan } ve ] öncesindeki fazla virgülleri siler."""
+    out = []
+    in_string = False
+    escape = False
+    n = len(raw)
+    i = 0
+    while i < n:
+        ch = raw[i]
+        if in_string:
+            out.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+        else:
+            if ch == '"':
+                in_string = True
+                out.append(ch)
+            elif ch == ",":
+                j = i + 1
+                while j < n and raw[j] in " \t\r\n":
+                    j += 1
+                if j < n and raw[j] in "}]":
+                    i += 1
+                    continue
+                out.append(ch)
+            else:
+                out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _parse_ai_json(raw_text: str) -> dict:
+    """Markdown kod bloklarını, fazla virgülleri ve olası taşan metinleri temizleyip JSON okur."""
+    if not raw_text or not raw_text.strip():
+        raise ValueError("Yapay zeka boş yanıt döndürdü.")
+
+    text = raw_text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+    text = text.strip()
+
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        text = text[start : end + 1]
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        cleaned = _strip_trailing_commas(text)
+        return json.loads(cleaned, strict=False)
+
+
 def generate_with_retry(
     client, contents, config, model="gemini-3.5-flash-lite", retries=3
 ):
@@ -28,24 +86,6 @@ def generate_with_retry(
                 time.sleep(2 * (attempt + 1))  # 2s, 4s...
                 continue
             raise e
-
-
-def _safe_parse_json(raw_text: str) -> dict:
-    """Markdown kod bloklarını ve gereksiz metinleri temizleyip güvenli JSON parse eder."""
-    if not raw_text:
-        raise ValueError("Yapay zeka boş yanıt döndürdü.")
-
-    cleaned = raw_text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
-
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-        if match:
-            return json.loads(match.group(0))
-        raise
 
 
 def _normalize_ai_data(data: dict) -> dict:
@@ -227,7 +267,7 @@ CV METNİ:
             model="gemini-3.5-flash-lite",
         )
 
-        raw_data = _safe_parse_json(response_text)
+        raw_data = _parse_ai_json(response_text)
         data = _normalize_ai_data(raw_data)
         return {"success": True, "data": data}
 
@@ -443,8 +483,8 @@ JSON ŞEMASI:
   "email": "e-posta",
   "phone": "telefon",
   "location": "Şehir, Ülke",
-  "linkedin": "linkedin.com/in/...",
-  "github": "github.com/...",
+  "linkedin": "[linkedin.com/in/](https://linkedin.com/in/)...",
+  "github": "[github.com/](https://github.com/)...",
   "summary": "2-3 cümlelik güçlü, ATS uyumlu profesyonel özet",
   "skills": "Python, SQL, Excel, Veri Analizi, ...",
   "experience": [
@@ -492,7 +532,7 @@ CV METNİ:
             config=config,
             model="gemini-3.5-flash-lite",
         )
-        data = _safe_parse_json(raw_text)
+        data = _parse_ai_json(raw_text)
 
         template = {
             "full_name": str(data.get("full_name") or ""),
@@ -638,7 +678,7 @@ Yanıtını SADECE aşağıdaki JSON şemasına birebir uyan geçerli bir JSON o
             config=config,
             model="gemini-3.5-flash-lite",
         )
-        data = _safe_parse_json(raw_text)
+        data = _parse_ai_json(raw_text)
         return {"success": True, "data": data}
 
     except Exception as e:
@@ -723,7 +763,7 @@ Yanıtını SADECE aşağıdaki geçerli JSON şemasında döndür:
             config=config,
             model="gemini-3.5-flash-lite",
         )
-        data = _safe_parse_json(raw_text)
+        data = _parse_ai_json(raw_text)
         return {"success": True, "report": data}
 
     except Exception as e:
