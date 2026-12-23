@@ -1,3 +1,4 @@
+import base64
 import html
 from ai_analyzer import (
     analyze_cv_with_ai,
@@ -17,6 +18,7 @@ from pdf_report import (
 import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="Ücretsiz ATS CV Kontrol & Analiz | AI Resume Checker",
@@ -160,6 +162,353 @@ def render_keyword_badges(keywords: list, badge_type: str = "matched") -> str:
         for kw in keywords
     )
     return f'<div style="display:flex; flex-wrap:wrap; margin-top:4px; margin-bottom:10px;">{chips}</div>'
+
+
+def _tr_upper(text: str) -> str:
+    """Türkçe kurallara uygun büyük harf dönüşümü (i -> İ, ı -> I)."""
+    if not text:
+        return ""
+    return str(text).replace("i", "İ").replace("ı", "I").upper()
+
+
+def _detect_img_mime(data: bytes) -> str:
+    """Görsel baytlarından doğru MIME türünü (PNG/JPEG/WEBP) döndürür."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
+def _esc(val) -> str:
+    """Metindeki HTML özel karakterlerini güvenli hale getirir."""
+    return html.escape(str(val or "").strip())
+
+
+def build_cv_a4_preview_html(
+    template: dict,
+    style: str = "Modern Klasik",
+    color_name: str = "Lacivert",
+    photo_bytes: bytes = None,
+) -> str:
+    """
+    Seçilen şablon, renk paleti, fotoğraf ve form verilerini kullanarak
+    pdf_report.py içindeki A4 düzeniyle uyumlu canlı HTML önizleme üretir.
+    """
+    color_hex_map = {
+        "Lacivert": "#1E3A8A",
+        "Petrol Yeşili": "#0F766E",
+        "Bordo": "#881337",
+        "Antrasit": "#334155",
+    }
+    accent = color_hex_map.get(color_name, "#1E3A8A")
+    primary = "#0F172A"
+    muted = "#475569"
+    body_color = "#1E293B"
+
+    use_banner = style == "Modern Klasik"
+    use_sidebar_stripe = style == "Yönetici"
+
+    full_name = _tr_upper(str(template.get("full_name") or "").strip()) or "AD SOYAD"
+    full_name_html = html.escape(full_name)
+    title_html = _esc(template.get("title"))
+
+    contact_parts = []
+    for key in ("email", "phone", "location", "linkedin", "github"):
+        val = str(template.get(key) or "").strip()
+        if val:
+            contact_parts.append(html.escape(val))
+    contact_html = " &nbsp;|&nbsp; ".join(contact_parts)
+
+    photo_html = ""
+    if photo_bytes:
+        mime = _detect_img_mime(photo_bytes)
+        b64_str = base64.b64encode(photo_bytes).decode("ascii")
+        frame_border = "#FFFFFF" if use_banner else "#CBD5E1"
+        photo_html = (
+            f'<img src="data:{mime};base64,{b64_str}" alt="CV Fotoğrafı" '
+            f'style="width:78px; height:104px; object-fit:cover; flex-shrink:0; '
+            f'border:2px solid {frame_border}; background:#FFFFFF; border-radius:2px;" />'
+        )
+
+    # --- ÜST BAŞLIK (pdf_report.py ile uyumlu 3 şablon yapısı) ---
+    if use_banner:
+        text_align = "left" if photo_html else "center"
+        title_div = (
+            f'<div style="font-size:12.5px; margin-top:4px; opacity:0.95;">{title_html}</div>'
+            if title_html
+            else ""
+        )
+        contact_div = (
+            f'<div style="font-size:10px; margin-top:6px; opacity:0.9; '
+            f'line-height:1.4; word-break:break-word;">{contact_html}</div>'
+            if contact_html
+            else ""
+        )
+        header_html = (
+            f'<div style="background:{accent}; color:#FFFFFF; padding:20px 30px; '
+            f'display:flex; align-items:center; gap:18px;">'
+            f'{photo_html}'
+            f'<div style="flex:1; min-width:0; text-align:{text_align};">'
+            f'<div style="font-size:21px; font-weight:800; letter-spacing:0.6px; '
+            f'line-height:1.2;">{full_name_html}</div>'
+            f'{title_div}{contact_div}'
+            f'</div></div>'
+        )
+    else:
+        title_div = (
+            f'<div style="font-size:12.5px; font-weight:700; color:{accent}; '
+            f'margin-top:3px;">{title_html}</div>'
+            if title_html
+            else ""
+        )
+        contact_div = (
+            f'<div style="font-size:10px; color:{muted}; margin-top:5px; '
+            f'line-height:1.4; word-break:break-word;">{contact_html}</div>'
+            if contact_html
+            else ""
+        )
+        header_html = (
+            f'<div style="padding:26px 32px 12px 32px;">'
+            f'<div style="display:flex; align-items:center; gap:18px; '
+            f'padding-bottom:12px; border-bottom:2.2px solid {accent};">'
+            f'{photo_html}'
+            f'<div style="flex:1; min-width:0;">'
+            f'<div style="font-size:22px; font-weight:800; color:{primary}; '
+            f'letter-spacing:0.5px; line-height:1.2;">{full_name_html}</div>'
+            f'{title_div}{contact_div}'
+            f'</div></div></div>'
+        )
+
+    def section_block(sec_title: str, inner_html: str) -> str:
+        heading = html.escape(_tr_upper(sec_title))
+        return (
+            f'<div style="margin-bottom:14px;">'
+            f'<div style="font-size:11.5px; font-weight:800; color:{accent}; '
+            f'letter-spacing:0.6px; padding-bottom:3px; margin-bottom:7px; '
+            f'border-bottom:1px solid #CBD5E1;">{heading}</div>'
+            f'{inner_html}</div>'
+        )
+
+    sections_html = []
+
+    # 1. ÖZET
+    summary = str(template.get("summary") or "").strip()
+    if summary:
+        summary_escaped = html.escape(summary).replace("\n", "<br/>")
+        sections_html.append(
+            section_block(
+                "Özet",
+                f'<div style="font-size:10.5px; color:{body_color}; '
+                f'line-height:1.5;">{summary_escaped}</div>',
+            )
+        )
+
+    # 2. DENEYİM
+    experiences = [
+        e
+        for e in (template.get("experience") or [])
+        if isinstance(e, dict)
+        and (str(e.get("role") or "").strip() or str(e.get("company") or "").strip())
+    ]
+    if experiences:
+        exp_items = []
+        for exp in experiences:
+            role = _esc(exp.get("role"))
+            company = _esc(exp.get("company"))
+            dates = _esc(exp.get("dates"))
+            header_left = (
+                f"{role} - {company}" if (role and company) else (role or company)
+            )
+            dates_html = (
+                f'<span style="font-size:9.8px; font-style:italic; '
+                f'color:{muted}; white-space:nowrap;">{dates}</span>'
+                if dates
+                else ""
+            )
+
+            bullets_html = ""
+            raw_bullets = [
+                b.strip().lstrip("-*• ").strip()
+                for b in str(exp.get("bullets") or "").splitlines()
+                if b.strip().lstrip("-*• ").strip()
+            ]
+            if raw_bullets:
+                li_str = "".join(
+                    f'<li style="margin-bottom:2.5px;">{html.escape(b)}</li>'
+                    for b in raw_bullets
+                )
+                bullets_html = (
+                    f'<ul style="margin:3px 0 0 16px; padding:0; font-size:10.2px; '
+                    f'color:{body_color}; line-height:1.45;">{li_str}</ul>'
+                )
+
+            exp_items.append(
+                f'<div style="margin-bottom:9px;">'
+                f'<div style="display:flex; justify-content:space-between; '
+                f'align-items:baseline; gap:8px;">'
+                f'<span style="font-size:11px; font-weight:700; '
+                f'color:{primary};">{header_left}</span>'
+                f'{dates_html}</div>{bullets_html}</div>'
+            )
+        sections_html.append(section_block("Deneyim", "".join(exp_items)))
+
+    # 3. EĞİTİM
+    educations = [
+        ed
+        for ed in (template.get("education") or [])
+        if isinstance(ed, dict)
+        and (str(ed.get("school") or "").strip() or str(ed.get("degree") or "").strip())
+    ]
+    if educations:
+        edu_items = []
+        for ed in educations:
+            school = _esc(ed.get("school"))
+            degree = _esc(ed.get("degree"))
+            dates = _esc(ed.get("dates"))
+            details = _esc(ed.get("details"))
+            left_text = school if school else degree
+
+            dates_html = (
+                f'<span style="font-size:9.8px; font-style:italic; '
+                f'color:{muted}; white-space:nowrap;">{dates}</span>'
+                if dates
+                else ""
+            )
+            degree_html = (
+                f'<div style="font-size:10.2px; color:{body_color}; '
+                f'margin-top:1px;">{degree}</div>'
+                if (degree and school)
+                else ""
+            )
+            details_html = (
+                f'<div style="font-size:9.8px; font-style:italic; '
+                f'color:{muted}; margin-top:1px;">{details}</div>'
+                if details
+                else ""
+            )
+
+            edu_items.append(
+                f'<div style="margin-bottom:8px;">'
+                f'<div style="display:flex; justify-content:space-between; '
+                f'align-items:baseline; gap:8px;">'
+                f'<span style="font-size:10.8px; font-weight:700; '
+                f'color:{primary};">{left_text}</span>'
+                f'{dates_html}</div>{degree_html}{details_html}</div>'
+            )
+        sections_html.append(section_block("Eğitim", "".join(edu_items)))
+
+    # 4. PROJELER
+    projects = [
+        p
+        for p in (template.get("projects") or [])
+        if isinstance(p, dict) and str(p.get("name") or "").strip()
+    ]
+    if projects:
+        proj_items = []
+        for proj in projects:
+            name = _esc(proj.get("name"))
+            tech = _esc(proj.get("tech"))
+            desc = _esc(proj.get("description"))
+            proj_title = f"{name} ({tech})" if tech else name
+            desc_html = (
+                f'<ul style="margin:2.5px 0 0 16px; padding:0; font-size:10.2px; '
+                f'color:{body_color}; line-height:1.45;"><li>{desc}</li></ul>'
+                if desc
+                else ""
+            )
+            proj_items.append(
+                f'<div style="margin-bottom:8px;">'
+                f'<div style="font-size:10.8px; font-weight:700; '
+                f'color:{primary};">{proj_title}</div>'
+                f'{desc_html}</div>'
+            )
+        sections_html.append(section_block("Projeler", "".join(proj_items)))
+
+    # 5. YETKİNLİKLER
+    skills = str(template.get("skills") or "").strip()
+    if skills:
+        skills_escaped = html.escape(skills).replace("\n", "<br/>")
+        sections_html.append(
+            section_block(
+                "Yetkinlikler",
+                f'<div style="font-size:10.3px; color:{body_color}; '
+                f'line-height:1.5;">{skills_escaped}</div>',
+            )
+        )
+
+    # 6. SERTİFİKALAR
+    raw_certs = [
+        c.strip().lstrip("-*• ").strip()
+        for c in str(template.get("certificates") or "").splitlines()
+        if c.strip().lstrip("-*• ").strip()
+    ]
+    if raw_certs:
+        cert_li = "".join(
+            f'<li style="margin-bottom:2.5px;">{html.escape(c)}</li>'
+            for c in raw_certs
+        )
+        sections_html.append(
+            section_block(
+                "Sertifikalar ve Eğitimler",
+                f'<ul style="margin:2px 0 0 16px; padding:0; font-size:10.2px; '
+                f'color:{body_color}; line-height:1.45;">{cert_li}</ul>',
+            )
+        )
+
+    if not sections_html:
+        body_content = (
+            '<div style="text-align:center; color:#94A3B8; font-size:11px; '
+            'padding:60px 20px; border:1px dashed #CBD5E1; border-radius:8px;">'
+            'Henüz içerik girilmedi. Önceki adımlardan bilgilerinizi doldurdukça '
+            'A4 önizlemeniz burada canlı olarak görünecek.</div>'
+        )
+    else:
+        body_content = "".join(sections_html)
+
+    body_pad = "18px 32px 28px 32px" if use_banner else "10px 32px 28px 32px"
+    sidebar_css = f"border-left: 11px solid {accent};" if use_sidebar_stripe else ""
+
+    return f"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<style>
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0;
+    padding: 10px 8px 18px 8px;
+    background: transparent;
+    font-family: 'Liberation Sans', Arial, 'Segoe UI', Helvetica, sans-serif;
+  }}
+  .a4-sheet {{
+    width: 100%;
+    max-width: 680px;
+    min-height: 780px;
+    margin: 0 auto;
+    background: #FFFFFF;
+    color: {body_color};
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    border-radius: 3px;
+    overflow: hidden;
+    {sidebar_css}
+  }}
+  .a4-body {{
+    padding: {body_pad};
+  }}
+</style>
+</head>
+<body>
+  <div class="a4-sheet">
+    {header_html}
+    <div class="a4-body">
+      {body_content}
+    </div>
+  </div>
+</body>
+</html>"""
 
 
 def _init_template_state():
@@ -858,68 +1207,131 @@ if st.session_state["app_mode"] == "builder":
         elif step == 6:
             st.subheader(
                 t(
-                    "6. Adım: CV'niz Hazır — Şablon & Renk Seçip İndirin",
-                    "Step 6: Your Resume Is Ready — Download PDF",
+                    "6. Adım: Canlı A4 Önizleme & PDF İndirme",
+                    "Step 6: Live A4 Preview & Download PDF",
                 )
             )
-            st.success(
+            st.caption(
                 t(
-                    "Tüm adımları tamamladınız! Aşağıdan dilediğiniz şablonu ve rengi seçip PDF olarak indirebilirsiniz.",
-                    "All steps completed! Choose your preferred template and color, then download as PDF.",
+                    "Sol taraftan şablon ve rengi değiştirdiğinizde sağdaki A4 önizleme anında güncellenir. Beğendiğinizde tek tıkla PDF olarak indirebilirsiniz.",
+                    "Change the template or color on the left to update the live A4 preview on the right, then download as PDF.",
                 )
             )
 
-            opt_c1, opt_c2 = st.columns(2)
-            with opt_c1:
-                new_style = st.selectbox(
-                    t("🎨 Şablon Tasarımı", "🎨 Template Style"),
-                    options=["Modern Klasik", "Minimalist Teknik", "Yönetici"],
-                    index=["Modern Klasik", "Minimalist Teknik", "Yönetici"].index(
-                        style
+            ctrl_col, preview_col = st.columns([0.95, 1.55], gap="large")
+
+            with ctrl_col:
+                with st.container(border=True):
+                    st.markdown(f"**{t('🎨 Tasarım Ayarları', '🎨 Design Settings')}**")
+
+                    style_options = ["Modern Klasik", "Minimalist Teknik", "Yönetici"]
+                    new_style = st.selectbox(
+                        t("Şablon Tasarımı", "Template Style"),
+                        options=style_options,
+                        index=(
+                            style_options.index(style) if style in style_options else 0
+                        ),
+                    )
+                    if new_style != style:
+                        st.session_state["builder_style"] = new_style
+                        style = new_style
+
+                    color_options = ["Lacivert", "Petrol Yeşili", "Bordo", "Antrasit"]
+                    new_color = st.selectbox(
+                        t("Ana Renk Paleti", "Accent Color Palette"),
+                        options=color_options,
+                        index=(
+                            color_options.index(color_name)
+                            if color_name in color_options
+                            else 0
+                        ),
+                    )
+                    if new_color != color_name:
+                        st.session_state["builder_color"] = new_color
+                        color_name = new_color
+
+                    photo_bytes = st.session_state.get("cv_photo_bytes")
+                    if photo_bytes:
+                        st.success(
+                            t(
+                                "📸 3:4 vesikalık fotoğrafınız önizlemeye ve PDF'e eklendi.",
+                                "📸 Your 3:4 portrait photo is included in the preview and PDF.",
+                            )
+                        )
+                    else:
+                        st.info(
+                            t(
+                                "Fotoğrafsız tasarım aktif. İsterseniz 2. Adımdan fotoğraf ekleyebilirsiniz.",
+                                "Photo-free layout active. You can add a photo in Step 2.",
+                            )
+                        )
+
+                st.write("")
+                templated_pdf_bytes = generate_templated_cv_pdf(
+                    tpl,
+                    style,
+                    photo_bytes=st.session_state.get("cv_photo_bytes"),
+                    accent_color=color_name,
+                )
+                st.download_button(
+                    label=t(
+                        f"📥 PDF İndir ({style} - {color_name})",
+                        f"📥 Download PDF ({style} - {color_name})",
                     ),
+                    data=templated_pdf_bytes,
+                    file_name=f"ATS_CV_{style.replace(' ', '_')}_{color_name.replace(' ', '_')}.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    use_container_width=True,
                 )
-                if new_style != style:
-                    st.session_state["builder_style"] = new_style
-                    style = new_style
+                if st.button(
+                    t("← Bilgileri Düzenlemeye Dön", "← Back to Edit"),
+                    use_container_width=True,
+                ):
+                    st.session_state["builder_step"] = 2
+                    st.rerun()
 
-            with opt_c2:
-                new_color = st.selectbox(
-                    t("🖌️ Ana Renk Paleti", "🖌️ Accent Color Palette"),
-                    options=["Lacivert", "Petrol Yeşili", "Bordo", "Antrasit"],
-                    index=["Lacivert", "Petrol Yeşili", "Bordo", "Antrasit"].index(
-                        color_name
+                # Hızlı doluluk / tahmini sayfa uyarısı
+                all_text = " ".join([
+                    str(tpl.get("summary") or ""),
+                    str(tpl.get("skills") or ""),
+                    str(tpl.get("certificates") or ""),
+                    " ".join(
+                        str(e.get("bullets") or "")
+                        for e in (tpl.get("experience") or [])
+                        if isinstance(e, dict)
                     ),
-                    key="step6_color_select",
+                    " ".join(
+                        str(p.get("description") or "")
+                        for p in (tpl.get("projects") or [])
+                        if isinstance(p, dict)
+                    ),
+                ])
+                word_est = len(all_text.split())
+                density_text = (
+                    t("~1 sayfa (ideal)", "~1 page (ideal)")
+                    if word_est <= 480
+                    else t("2. sayfaya taşabilir", "may spill onto page 2")
                 )
-                if new_color != color_name:
-                    st.session_state["builder_color"] = new_color
-                    color_name = new_color
+                st.caption(
+                    t(
+                        f"📄 Yaklaşık içerik: **{word_est} kelime** — {density_text}",
+                        f"📄 Estimated content: **{word_est} words** — {density_text}",
+                    )
+                )
 
-            st.write("")
-            d1, d2 = st.columns(2)
-            if d1.button(
-                t("← Bilgileri Düzenlemeye Dön", "← Back to Edit"),
-                use_container_width=True,
-            ):
-                st.session_state["builder_step"] = 2
-                st.rerun()
-            templated_pdf_bytes = generate_templated_cv_pdf(
-                tpl,
-                style,
-                photo_bytes=st.session_state.get("cv_photo_bytes"),
-                accent_color=color_name,
-            )
-            d2.download_button(
-                label=t(
-                    f"📥 Profesyonel CV İndir ({style} - {color_name} PDF)",
-                    f"📥 Download Resume ({style} - {color_name} PDF)",
-                ),
-                data=templated_pdf_bytes,
-                file_name=f"ATS_CV_{style.replace(' ', '_')}_{color_name.replace(' ', '_')}.pdf",
-                mime="application/pdf",
-                type="primary",
-                use_container_width=True,
-            )
+            with preview_col:
+                st.markdown(
+                    f"**{t('👁️ Canlı A4 Önizleme', '👁️ Live A4 Preview')}** "
+                    f"— `{style}` · `{color_name}`"
+                )
+                preview_html = build_cv_a4_preview_html(
+                    template=tpl,
+                    style=style,
+                    color_name=color_name,
+                    photo_bytes=st.session_state.get("cv_photo_bytes"),
+                )
+                components.html(preview_html, height=840, scrolling=True)
 
         if step < 6:
             st.write("")
