@@ -9,7 +9,11 @@ from ai_analyzer import (
     transcribe_audio_with_gemini,
 )
 from parser import extract_text_from_cv
-from pdf_report import generate_pdf_report, generate_templated_cv_pdf
+from pdf_report import (
+    generate_pdf_report,
+    generate_templated_cv_pdf,
+    prepare_cv_photo_bytes,
+)
 import plotly.graph_objects as go
 from rules import run_rule_checks
 import streamlit as st
@@ -181,6 +185,10 @@ def _init_template_state():
         st.session_state["builder_style"] = "Modern Klasik"
     if "builder_color" not in st.session_state:
         st.session_state["builder_color"] = "Lacivert"
+    if "photo_uploader_ver" not in st.session_state:
+        st.session_state["photo_uploader_ver"] = 0
+    if "cv_photo_focus_y" not in st.session_state:
+        st.session_state["cv_photo_focus_y"] = 0.25
 
 
 st.markdown(
@@ -567,14 +575,16 @@ if st.session_state["app_mode"] == "builder":
                 )
             )
 
-            # --- STANDART CV FOTOĞRAFI (3:4 VESİKALIK) ---
+            # --- STANDART CV FOTOĞRAFI (OTOMATİK 3:4 VESİKALIK KIRPMA) ---
             p_col1, p_col2 = st.columns([1.2, 3])
             with p_col1:
                 if st.session_state.get("cv_photo_bytes"):
                     st.image(
                         st.session_state["cv_photo_bytes"],
                         width=120,
-                        caption=t("CV Fotoğrafı", "Resume Photo"),
+                        caption=t(
+                            "Otomatik 3:4 Vesikalık", "Auto-Cropped 3:4 Portrait"
+                        ),
                     )
                     if st.button(
                         t("🗑️ Fotoğrafı Kaldır", "🗑️ Remove Photo"),
@@ -582,30 +592,69 @@ if st.session_state["app_mode"] == "builder":
                         use_container_width=True,
                     ):
                         st.session_state.pop("cv_photo_bytes", None)
+                        st.session_state.pop("cv_photo_raw_bytes", None)
+                        st.session_state["cv_photo_focus_y"] = 0.25
+                        st.session_state["photo_uploader_ver"] = (
+                            st.session_state.get("photo_uploader_ver", 0) + 1
+                        )
                         st.rerun()
                 else:
                     st.info(
                         t(
-                            "Önerilen boyut:\n3:4 Vesikalık\n(JPG / PNG)",
-                            "Recommended:\n3:4 Portrait\n(JPG / PNG)",
+                            "Otomatik 3:4 Kırpma\n(JPG / PNG)\nYüklediğiniz görsel\nvesikalık orana uyarlanır.",
+                            "Auto 3:4 Crop\n(JPG / PNG)\nAny photo is framed\nas a crisp portrait.",
                         )
                     )
 
             with p_col2:
+                uploader_ver = st.session_state.get("photo_uploader_ver", 0)
                 uploaded_photo = st.file_uploader(
                     t(
                         "📸 Vesikalık Fotoğraf Ekle (İsteğe Bağlı)",
                         "📸 Upload Profile Photo (Optional)",
                     ),
                     type=["png", "jpg", "jpeg"],
-                    key="cv_photo_uploader",
+                    key=f"cv_photo_uploader_{uploader_ver}",
                     help=t(
-                        "Standart CV fotoğrafı (3:4 oranında, net ve sade arka planlı) önerilir.",
-                        "Standard 3:4 portrait with a clean background is recommended.",
+                        "Kare veya yatay fotoğraf yükleseniz bile esnemeden otomatik 3:4 vesikalık oranında kırpılır.",
+                        "Even square or landscape photos are automatically cropped to a 3:4 portrait without stretching.",
                     ),
                 )
                 if uploaded_photo is not None:
-                    st.session_state["cv_photo_bytes"] = uploaded_photo.getvalue()
+                    raw_bytes = uploaded_photo.getvalue()
+                    if raw_bytes != st.session_state.get("cv_photo_raw_bytes"):
+                        st.session_state["cv_photo_raw_bytes"] = raw_bytes
+                        st.session_state["cv_photo_bytes"] = prepare_cv_photo_bytes(
+                            raw_bytes,
+                            focus_y=st.session_state.get("cv_photo_focus_y", 0.25),
+                        )
+                        st.rerun()
+
+                if st.session_state.get("cv_photo_raw_bytes"):
+                    new_focus_y = st.slider(
+                        t(
+                            "🎯 Dikey Kadraj Ayarı (0 = Üst / Baş, 1 = Alt)",
+                            "🎯 Vertical Framing (0 = Top / Head, 1 = Bottom)",
+                        ),
+                        min_value=0.0,
+                        max_value=1.0,
+                        value=float(st.session_state.get("cv_photo_focus_y", 0.25)),
+                        step=0.05,
+                        key="cv_photo_focus_slider",
+                    )
+                    if (
+                        abs(
+                            new_focus_y
+                            - st.session_state.get("cv_photo_focus_y", 0.25)
+                        )
+                        > 1e-6
+                    ):
+                        st.session_state["cv_photo_focus_y"] = new_focus_y
+                        st.session_state["cv_photo_bytes"] = prepare_cv_photo_bytes(
+                            st.session_state["cv_photo_raw_bytes"],
+                            focus_y=new_focus_y,
+                        )
+                        st.rerun()
 
             tpl["full_name"] = st.text_input(
                 t("Ad Soyad *", "Full Name *"), value=tpl.get("full_name", "")
