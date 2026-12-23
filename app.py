@@ -25,7 +25,7 @@ import streamlit_analytics2 as streamlit_analytics
 
 st.set_page_config(
     page_title="Ücretsiz ATS CV Kontrol & Analiz | AI Resume Checker",
-    page_icon="📄",
+    page_icon="favicon.png",
     layout="wide",
 )
 
@@ -743,7 +743,7 @@ with streamlit_analytics.track(
             f"""
             <div class="hero-banner" style="padding:1.4rem 2rem; margin-bottom:1.2rem;">
                 <div class="hero-badge">{t("✨ Tam Ekran ATS CV Sihirbazı", "✨ Full-Screen ATS Resume Wizard")}</div>
-                <h1 class="hero-title" style="font-size:1.7rem;">{t("Adım Adım Profesyonel CV Oluşturucu", "Step-by-Step Professional Resume Builder")}</h1>
+                <h1 class="hero-title" style="font-size:1.7rem;">{t("CVRota - Ücretsiz Adım Adım Profesyonel CV Oluşturucu", "Step-by-Step Professional Resume Builder")}</h1>
                 <p class="hero-subtitle" style="margin-bottom:0;">
                     {t("Bilgilerinizi adım adım girin veya mevcut CV'nizi tek tıkla içeri aktarın. Son adımda seçtiğiniz şablon ve renkle doğrudan PDF olarak indirebilirsiniz.", "Enter your details step by step or import your existing resume in one click. Download directly as a PDF in your chosen template and color.")}
                 </p>
@@ -1426,7 +1426,7 @@ with streamlit_analytics.track(
             f"""
             <div class="hero-banner">
                 <div class="hero-badge">{t("⚡ Yapay Zeka Destekli HR Tech Aracı", "⚡ AI-Powered HR Tech Tool")}</div>
-                <h1 class="hero-title">{t("Ücretsiz ATS Kontrol &amp; Akıllı CV Analiz Sistemi", "Free ATS Checker &amp; Smart Resume Analyzer")}</h1>
+                <h1 class="hero-title">{t("CVRota - Ücretsiz ATS Kontrol &amp; Akıllı CV Analiz Sistemi", "Free ATS Checker &amp; Smart Resume Analyzer")}</h1>
                 <p class="hero-subtitle">
                     {t(
                         "CV'nizi yükleyerek saniyeler içinde <strong>ücretsiz ATS kontrolü</strong> yapın. <strong>Kural tabanlı tarama</strong>, <strong>yapay zeka değerlendirmesi</strong> ve <strong>sesli/yazılı mülakat simülatörü</strong> ile iş başvurularına hazır olun.",
